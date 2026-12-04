@@ -1,8 +1,7 @@
-// 1. PASTE YOUR FREE CRICKETDATA.ORG API KEY INSIDE THE QUOTES BELOW:
 const CRICKET_API_KEY = "5ebd5062-faaa-4357-a040-a991550ff58b";
 
 const FEED_API_URL =
-  CRICKET_API_KEY && CRICKET_API_KEY.trim() !== "" && CRICKET_API_KEY !== "5ebd5062-faaa-4357-a040-a991550ff58b"
+  CRICKET_API_KEY && CRICKET_API_KEY.trim() !== ""
     ? `https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(CRICKET_API_KEY.trim())}&offset=0`
     : "";
 

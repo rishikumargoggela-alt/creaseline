@@ -1,9 +1,10 @@
 // 1. PASTE YOUR FREE CRICKETDATA.ORG API KEY INSIDE THE QUOTES BELOW:
-const CRICKET_API_KEY = "https://api.cricapi.com/v1/match_xi?apikey=5ebd5062-faaa-4357-a040-a991550ff58b&id=78258d15-cab5-452e-9331-0801fd16acf7";
+const CRICKET_API_KEY = "5ebd5062-faaa-4357-a040-a991550ff58b";
 
-const FEED_API_URL = CRICKET_API_KEY && CRICKET_API_KEY !== "https://api.cricapi.com/v1/match_xi?apikey=5ebd5062-faaa-4357-a040-a991550ff58b&id=78258d15-cab5-452e-9331-0801fd16acf7"
-  ? `https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(CRICKET_API_KEY)}&offset=0`
-  : "";
+const FEED_API_URL =
+  CRICKET_API_KEY && CRICKET_API_KEY.trim() !== "" && CRICKET_API_KEY !== "5ebd5062-faaa-4357-a040-a991550ff58b"
+    ? `https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(CRICKET_API_KEY.trim())}&offset=0`
+    : "";
 
 // Fallback / Local & Simulated Match Data
 let matchesData = [
@@ -64,7 +65,7 @@ let matchesData = [
   }
 ];
 
-// ICC T20 Series Points Table
+// Series Points Table Data
 const standingsData = [
   { pos: 1, team: "India", played: 5, won: 4, lost: 1, nrr: "+1.425", pts: 8 },
   { pos: 2, team: "Australia", played: 5, won: 4, lost: 1, nrr: "+0.980", pts: 8 },
@@ -77,16 +78,22 @@ const standingsData = [
 let activeFilter = "ALL";
 let searchQuery = "";
 
-// Update Status Pill (Live API vs Simulated)
-function updateFeedBadge(isLiveApi, labelText) {
-  const pill = document.getElementById("feed-status") || document.querySelector(".status-pill, .feed-badge");
-  if (!pill) return;
-  pill.textContent = labelText || (isLiveApi ? "● Live Cricket API" : "● Simulated Live Feed");
-  pill.style.background = isLiveApi ? "#e6f6ec" : "#fff7e6";
-  pill.style.color = isLiveApi ? "#137333" : "#9a6700";
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-// Fetch Real-Time Scores from CricketData.org
+function updateFeedBadge(isLiveApi, labelText) {
+  const pill = document.getElementById("feed-status");
+  if (!pill) return;
+  pill.textContent = labelText || (isLiveApi ? "● Live Cricket API" : "● Simulated Live Feed");
+  pill.className = `status-pill ${isLiveApi ? "status-live" : "status-sim"}`;
+}
+
 async function loadLiveMatches() {
   if (!FEED_API_URL) {
     updateFeedBadge(false, "● Simulated Live Feed");
@@ -156,7 +163,6 @@ async function loadLiveMatches() {
   }
 }
 
-// Simulated Ball-by-Ball Fallback (when no API key is configured)
 function simulateLiveBall() {
   const liveMatch = matchesData.find((m) => m.status === "LIVE");
   if (!liveMatch || liveMatch.teamA.score === null) return;
@@ -165,86 +171,93 @@ function simulateLiveBall() {
   const runs = outcomes[Math.floor(Math.random() * outcomes.length)];
   liveMatch.teamA.score += runs;
 
-  const [ov, ball] = liveMatch.teamA.overs.split(".").map(Number);
-  const nextBall = ball + 1 >= 6 ? 0 : ball + 1;
-  const nextOv = ball + 1 >= 6 ? ov + 1 : ov;
+  const [ov, ball] = String(liveMatch.teamA.overs || "0.0").split(".").map(Number);
+  const safeOv = Number.isFinite(ov) ? ov : 0;
+  const safeBall = Number.isFinite(ball) ? ball : 0;
+  const nextBall = safeBall + 1 >= 6 ? 0 : safeBall + 1;
+  const nextOv = safeBall + 1 >= 6 ? safeOv + 1 : safeOv;
   liveMatch.teamA.overs = `${nextOv}.${nextBall}`;
 
   liveMatch.commentary.unshift(
-    `${liveMatch.teamA.overs}: ${runs === 6 ? "SIX! Massive hit!" : runs === 4 ? "FOUR! Crisp boundary." : `${runs} run(s) added.`}`
+    `${liveMatch.teamA.overs}: ${
+      runs === 6 ? "SIX! Massive hit!" : runs === 4 ? "FOUR! Crisp boundary." : `${runs} run(s) added.`
+    }`
   );
   if (liveMatch.commentary.length > 6) liveMatch.commentary.pop();
 
   renderMatches();
 }
 
-// Render Match Cards
+function formatScore(team) {
+  if (team.score === null || team.score === undefined) return "Yet to bat";
+  const wkts = team.wickets !== null && team.wickets !== undefined ? `/${team.wickets}` : "";
+  const ovs = team.overs ? ` (${team.overs})` : "";
+  return `${team.score}${wkts}${ovs}`;
+}
+
 function renderMatches() {
-  const grid = document.getElementById("matches-grid") || document.querySelector(".matches-grid, .cards-grid");
+  const grid = document.getElementById("matches-grid");
   if (!grid) return;
 
   const filtered = matchesData.filter((m) => {
     const matchesTab = activeFilter === "ALL" || m.status === activeFilter;
-    const text = `${m.series} ${m.teamA.name} ${m.teamB.name} ${m.venue} ${m.summary}`.toLowerCase();
-    const matchesSearch = !searchQuery || text.includes(searchQuery);
+    const haystack = `${m.series} ${m.teamA.name} ${m.teamB.name} ${m.venue} ${m.summary}`.toLowerCase();
+    const matchesSearch = !searchQuery || haystack.includes(searchQuery);
     return matchesTab && matchesSearch;
   });
 
   if (filtered.length === 0) {
-    grid.innerHTML = `<p style="padding:1.5rem;color:#5f6b66;">No matches found matching your filter.</p>`;
+    grid.innerHTML = `<div class="empty-state">No matches found matching your filter or search.</div>`;
     return;
   }
 
   grid.innerHTML = filtered
     .map((m) => {
-      const scoreAStr = m.teamA.score !== null ? `${m.teamA.score}/${m.teamA.wickets} (${m.teamA.overs})` : "Yet to bat";
-      const scoreBStr = m.teamB.score !== null ? `${m.teamB.score}/${m.teamB.wickets} (${m.teamB.overs})` : "Yet to bat";
-      const badgeColor = m.status === "LIVE" ? "#d93025" : m.status === "RESULT" ? "#176b4b" : "#b06000";
+      const badgeClass =
+        m.status === "LIVE" ? "badge-live" : m.status === "RESULT" ? "badge-result" : "badge-upcoming";
 
       return `
-        <article class="match-card" onclick="openMatchModal('${m.id}')" style="cursor:pointer;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <span style="font-size:12px;color:#5f6b66;font-weight:600;">${m.series}</span>
-            <span style="font-size:11px;font-weight:700;color:#fff;background:${badgeColor};padding:2px 8px;border-radius:999px;">${m.status}</span>
+        <article class="match-card" onclick="openMatchModal('${escapeHtml(m.id)}')">
+          <div class="match-top">
+            <span class="match-series">${escapeHtml(m.series)}</span>
+            <span class="match-badge ${badgeClass}">${escapeHtml(m.status)}</span>
           </div>
-          <div style="display:flex;justify-content:space-between;margin:6px 0;font-weight:700;">
-            <span>${m.teamA.name}</span>
-            <span>${scoreAStr}</span>
+          <div class="team-row">
+            <span>${escapeHtml(m.teamA.name)}</span>
+            <span>${escapeHtml(formatScore(m.teamA))}</span>
           </div>
-          <div style="display:flex;justify-content:space-between;margin:6px 0;font-weight:700;">
-            <span>${m.teamB.name}</span>
-            <span>${scoreBStr}</span>
+          <div class="team-row">
+            <span>${escapeHtml(m.teamB.name)}</span>
+            <span>${escapeHtml(formatScore(m.teamB))}</span>
           </div>
-          <p style="margin-top:10px;font-size:13px;color:#176b4b;font-weight:600;">${m.summary}</p>
+          <p class="match-summary">${escapeHtml(m.summary)}</p>
         </article>
       `;
     })
     .join("");
 }
 
-// Render Points Table
 function renderStandings() {
-  const tbody = document.getElementById("standings-body") || document.querySelector("#points-table tbody, table tbody");
+  const tbody = document.getElementById("standings-body");
   if (!tbody) return;
 
   tbody.innerHTML = standingsData
     .map(
       (row) => `
       <tr>
-        <td>${row.pos}</td>
-        <td><strong>${row.team}</strong></td>
-        <td>${row.played}</td>
-        <td>${row.won}</td>
-        <td>${row.lost}</td>
-        <td>${row.nrr}</td>
-        <td><strong>${row.pts}</strong></td>
+        <td>${escapeHtml(row.pos)}</td>
+        <td><strong>${escapeHtml(row.team)}</strong></td>
+        <td>${escapeHtml(row.played)}</td>
+        <td>${escapeHtml(row.won)}</td>
+        <td>${escapeHtml(row.lost)}</td>
+        <td>${escapeHtml(row.nrr)}</td>
+        <td><strong>${escapeHtml(row.pts)}</strong></td>
       </tr>
     `
     )
     .join("");
 }
 
-// Match Details Modal
 function openMatchModal(matchId) {
   const match = matchesData.find((m) => m.id === matchId);
   if (!match) return;
@@ -254,13 +267,13 @@ function openMatchModal(matchId) {
   if (!modal || !modalBody) return;
 
   modalBody.innerHTML = `
-    <h3 style="margin-top:0;">${match.teamA.name} vs ${match.teamB.name}</h3>
-    <p style="color:#5f6b66;font-size:14px;">${match.series} • ${match.venue}</p>
-    <p style="font-weight:700;color:#176b4b;">${match.summary}</p>
-    <hr style="border:none;border-top:1px solid #e5ebe8;margin:12px 0;" />
-    <h4>Match Updates & Commentary</h4>
-    <ul style="padding-left:18px;line-height:1.6;">
-      ${match.commentary.map((line) => `<li>${line}</li>`).join("")}
+    <h3 id="modal-title" style="margin:0 0 6px;">${escapeHtml(match.teamA.name)} vs ${escapeHtml(match.teamB.name)}</h3>
+    <p style="margin:0 0 10px;color:#5b6863;font-size:14px;">${escapeHtml(match.series)} • ${escapeHtml(match.venue)}</p>
+    <p style="margin:0 0 14px;font-weight:700;color:#176b4b;">${escapeHtml(match.summary)}</p>
+    <hr style="border:none;border-top:1px solid #e2e8e5;margin:12px 0;" />
+    <h4 style="margin:0 0 8px;">Match Updates &amp; Commentary</h4>
+    <ul style="margin:0;padding-left:18px;line-height:1.6;">
+      ${match.commentary.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}
     </ul>
   `;
   modal.style.display = "flex";
@@ -271,7 +284,6 @@ function closeMatchModal() {
   if (modal) modal.style.display = "none";
 }
 
-// Initialize App & Event Listeners
 document.addEventListener("DOMContentLoaded", () => {
   renderStandings();
   loadLiveMatches();
@@ -280,18 +292,22 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("[data-filter]").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      activeFilter = btn.getAttribute("data-filter");
+      activeFilter = btn.getAttribute("data-filter") || "ALL";
       renderMatches();
     });
   });
 
-  const searchInput = document.getElementById("search-input") || document.querySelector("input[type='search'], input[placeholder*='Search']");
+  const searchInput = document.getElementById("search-input");
   if (searchInput) {
     searchInput.addEventListener("input", (e) => {
       searchQuery = e.target.value.trim().toLowerCase();
       renderMatches();
     });
   }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMatchModal();
+  });
 
   // Refresh every 60 seconds (keeps your free 100 hits/day API quota safe)
   setInterval(() => {

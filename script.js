@@ -1,6 +1,8 @@
 const CRICKET_API_KEY = "5ebd5062-faaa-4357-a040-a991550ff58b";
 
-const MATCHES_API_URL = `https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(CRICKET_API_KEY)}&offset=0`;
+const MATCHES_PAGE_1 = `https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(CRICKET_API_KEY)}&offset=0`;
+const MATCHES_PAGE_2 = `https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(CRICKET_API_KEY)}&offset=25`;
+const CRIC_SCORE_URL = `https://api.cricapi.com/v1/cricScore?apikey=${encodeURIComponent(CRICKET_API_KEY)}`;
 const SERIES_POINTS_API_BASE = `https://api.cricapi.com/v1/series_points?apikey=${encodeURIComponent(CRICKET_API_KEY)}`;
 
 // Major international teams, premier T20 leagues, Indian domestic & T10 leagues
@@ -8,7 +10,8 @@ const MAJOR_CRICKET_KEYWORDS = [
   "india", "australia", "england", "south africa", "new zealand",
   "pakistan", "sri lanka", "west indies", "bangladesh", "afghanistan",
   "ireland", "zimbabwe", "netherlands", "scotland", "namibia", "nepal", "usa", "oman",
-  "icc", "world cup", "champions trophy", "ashes", "border-gavaskar",
+  "uae", "united arab emirates", "canada", "kuwait", "jersey", "italy", "uganda", "bhutan", "thailand",
+  "icc", "world cup", "champions trophy", "ashes", "border-gavaskar", "qualifier",
   "ipl", "indian premier league", "wpl", "bbl", "big bash", "psl", "cpl",
   "sa20", "ilt20", "the hundred", "mlc", "major league cricket",
   "syed mushtaq", "ranji", "vijay hazare",
@@ -30,7 +33,7 @@ function escapeHtml(value) {
 }
 
 function isMajorMatch(matchObj) {
-  const haystack = `${matchObj.name || ""} ${(matchObj.teams || []).join(" ")} ${matchObj.series || ""}`.toLowerCase();
+  const haystack = `${matchObj.name || ""} ${matchObj.series || ""} ${matchObj.t1 || ""} ${matchObj.t2 || ""} ${(matchObj.teams || []).join(" ")}`.toLowerCase();
   if (haystack.includes("softball") || haystack.includes("tape ball")) {
     return false;
   }
@@ -40,7 +43,7 @@ function isMajorMatch(matchObj) {
 function updateFeedBadge(isLiveApi, labelText) {
   const pill = document.getElementById("feed-status");
   if (!pill) return;
-  pill.textContent = labelText || (isLiveApi ? "● Live Cricket API (International, Leagues & T10)" : "● Feed Offline");
+  pill.textContent = labelText || (isLiveApi ? "● Live Cricket API" : "● Feed Offline");
   pill.className = `status-pill ${isLiveApi ? "status-live" : "status-sim"}`;
 }
 
@@ -86,73 +89,122 @@ async function loadRealPointsTable(seriesId, seriesName) {
   renderStandings();
 }
 
+function normalizeCurrentMatch(m, idx) {
+  const t1 = m.teamInfo?.[0] || { name: m.teams?.[0] || "Team A", shortname: "T1" };
+  const t2 = m.teamInfo?.[1] || { name: m.teams?.[1] || "Team B", shortname: "T2" };
+
+  const s1 = Array.isArray(m.score)
+    ? m.score.find((s) => s.inning && s.inning.toLowerCase().includes(t1.name.toLowerCase())) || m.score[0]
+    : null;
+  const s2 = Array.isArray(m.score)
+    ? m.score.find((s) => s.inning && s.inning.toLowerCase().includes(t2.name.toLowerCase())) || m.score[1]
+    : null;
+
+  let statusLabel = "UPCOMING";
+  if (m.matchEnded) statusLabel = "RESULT";
+  else if (m.matchStarted) statusLabel = "LIVE";
+
+  return {
+    id: m.id || `api-match-${idx}`,
+    seriesId: m.series_id || null,
+    series: m.name || m.matchType?.toUpperCase() || "International Cricket",
+    status: statusLabel,
+    format: (m.matchType || "T20").toUpperCase(),
+    teamA: {
+      name: t1.name,
+      scoreText: s1 ? `${s1.r}/${s1.w} (${s1.o})` : "Yet to bat"
+    },
+    teamB: {
+      name: t2.name,
+      scoreText: s2 ? `${s2.r}/${s2.w} (${s2.o})` : "Yet to bat"
+    },
+    summary: m.status || "Scheduled",
+    venue: m.venue || "International Venue",
+    commentary: [
+      `Status: ${m.status || "Updates active"}`,
+      `Format: ${(m.matchType || "Cricket").toUpperCase()} • Venue: ${m.venue || "TBA"}`
+    ]
+  };
+}
+
+function normalizeCricScoreMatch(m, idx) {
+  const ms = (m.ms || "").toLowerCase();
+  let statusLabel = "UPCOMING";
+  if (ms === "live") statusLabel = "LIVE";
+  else if (ms === "result") statusLabel = "RESULT";
+
+  const cleanName = (str) => String(str || "Team").replace(/\s*\[.*?\]\s*/g, "").trim();
+
+  return {
+    id: m.id || `cricscore-${idx}`,
+    seriesId: null,
+    series: m.series || `${(m.matchType || "Cricket").toUpperCase()} Match`,
+    status: statusLabel,
+    format: (m.matchType || "T20").toUpperCase(),
+    teamA: {
+      name: cleanName(m.t1),
+      scoreText: m.t1s && m.t1s.trim() !== "" ? m.t1s : "Yet to bat"
+    },
+    teamB: {
+      name: cleanName(m.t2),
+      scoreText: m.t2s && m.t2s.trim() !== "" ? m.t2s : "Yet to bat"
+    },
+    summary: m.status || "Scheduled",
+    venue: m.dateTimeGMT ? `GMT: ${m.dateTimeGMT.replace("T", " ")}` : "International Venue",
+    commentary: [
+      `Status: ${m.status || "Updates active"}`,
+      `Series: ${m.series || "International Cricket"} • Format: ${(m.matchType || "Cricket").toUpperCase()}`
+    ]
+  };
+}
+
 async function loadLiveMatches() {
   try {
-    const response = await fetch(MATCHES_API_URL);
-    const payload = await response.json();
+    const [res1, res2, resScore] = await Promise.all([
+      fetch(MATCHES_PAGE_1).then((r) => r.json()).catch(() => ({ status: "fail", data: [] })),
+      fetch(MATCHES_PAGE_2).then((r) => r.json()).catch(() => ({ status: "fail", data: [] })),
+      fetch(CRIC_SCORE_URL).then((r) => r.json()).catch(() => ({ status: "fail", data: [] }))
+    ]);
 
-    if (payload.status !== "success" || !Array.isArray(payload.data)) {
-      updateFeedBadge(false, `● API Notice: ${payload.reason || "Unable to load matches"}`);
+    const combinedMap = new Map();
+
+    // 1. Add detailed currentMatches (pages 1 & 2)
+    const rawCurrent = [
+      ...(Array.isArray(res1.data) ? res1.data : []),
+      ...(Array.isArray(res2.data) ? res2.data : [])
+    ];
+
+    rawCurrent.filter(isMajorMatch).forEach((m, idx) => {
+      const normalized = normalizeCurrentMatch(m, idx);
+      combinedMap.set(normalized.id, normalized);
+    });
+
+    // 2. Merge cricScore matches (catches live matches beyond offset 50)
+    if (Array.isArray(resScore.data)) {
+      resScore.data.filter(isMajorMatch).forEach((m, idx) => {
+        if (!combinedMap.has(m.id)) {
+          combinedMap.set(m.id, normalizeCricScoreMatch(m, idx));
+        }
+      });
+    }
+
+    const priority = { LIVE: 0, UPCOMING: 1, RESULT: 2 };
+    matchesData = Array.from(combinedMap.values())
+      .sort((a, b) => priority[a.status] - priority[b.status])
+      .slice(0, 24);
+
+    if (matchesData.length === 0) {
+      const apiReason = res1.reason || resScore.reason || "No active major matches returned";
+      updateFeedBadge(false, `● API Notice: ${apiReason}`);
+      renderMatches();
       return;
     }
 
-    // Filter out minor softball/tape-ball matches; fallback to non-softball matches if needed
-    let filteredRaw = payload.data.filter(isMajorMatch);
-    if (filteredRaw.length === 0) {
-      filteredRaw = payload.data.filter((m) => !(m.name || "").toLowerCase().includes("softball"));
-    }
-
-    // Sort LIVE matches first, then UPCOMING, then RESULT
-    const priority = { LIVE: 0, UPCOMING: 1, RESULT: 2 };
-
-    matchesData = filteredRaw
-      .map((m, idx) => {
-        const t1 = m.teamInfo?.[0] || { name: m.teams?.[0] || "Team A", shortname: "T1" };
-        const t2 = m.teamInfo?.[1] || { name: m.teams?.[1] || "Team B", shortname: "T2" };
-
-        const s1 = Array.isArray(m.score)
-          ? m.score.find((s) => s.inning && s.inning.toLowerCase().includes(t1.name.toLowerCase())) || m.score[0]
-          : null;
-        const s2 = Array.isArray(m.score)
-          ? m.score.find((s) => s.inning && s.inning.toLowerCase().includes(t2.name.toLowerCase())) || m.score[1]
-          : null;
-
-        let statusLabel = "UPCOMING";
-        if (m.matchEnded) statusLabel = "RESULT";
-        else if (m.matchStarted) statusLabel = "LIVE";
-
-        return {
-          id: m.id || `api-match-${idx}`,
-          seriesId: m.series_id || null,
-          series: m.name || m.matchType?.toUpperCase() || "International Cricket",
-          status: statusLabel,
-          format: (m.matchType || "T20").toUpperCase(),
-          teamA: {
-            name: t1.name,
-            code: t1.shortname || t1.name.slice(0, 3).toUpperCase(),
-            score: s1 ? s1.r : null,
-            wickets: s1 ? s1.w : null,
-            overs: s1 ? String(s1.o) : null
-          },
-          teamB: {
-            name: t2.name,
-            code: t2.shortname || t2.name.slice(0, 3).toUpperCase(),
-            score: s2 ? s2.r : null,
-            wickets: s2 ? s2.w : null,
-            overs: s2 ? String(s2.o) : null
-          },
-          summary: m.status || "Scheduled",
-          venue: m.venue || "International Venue",
-          commentary: [
-            `Status: ${m.status || "Updates active"}`,
-            `Format: ${(m.matchType || "Cricket").toUpperCase()} • Venue: ${m.venue || "TBA"}`
-          ]
-        };
-      })
-      .sort((a, b) => priority[a.status] - priority[b.status])
-      .slice(0, 12);
-
-    updateFeedBadge(true, `● Live Cricket API (${matchesData.length} Matches)`);
+    const liveCount = matchesData.filter((m) => m.status === "LIVE").length;
+    updateFeedBadge(
+      true,
+      `● Live Cricket API (${liveCount} Live • ${matchesData.length} Total Matches)`
+    );
     renderMatches();
 
     // Load real points table for the first match that has a seriesId
@@ -166,13 +218,6 @@ async function loadLiveMatches() {
     console.warn("Live API fetch error:", err);
     updateFeedBadge(false, "● Network Error Loading Live API");
   }
-}
-
-function formatScore(team) {
-  if (team.score === null || team.score === undefined) return "Yet to bat";
-  const wkts = team.wickets !== null && team.wickets !== undefined ? `/${team.wickets}` : "";
-  const ovs = team.overs ? ` (${team.overs})` : "";
-  return `${team.score}${wkts}${ovs}`;
 }
 
 function renderMatches() {
@@ -204,11 +249,11 @@ function renderMatches() {
           </div>
           <div class="team-row">
             <span>${escapeHtml(m.teamA.name)}</span>
-            <span>${escapeHtml(formatScore(m.teamA))}</span>
+            <span>${escapeHtml(m.teamA.scoreText)}</span>
           </div>
           <div class="team-row">
             <span>${escapeHtml(m.teamB.name)}</span>
-            <span>${escapeHtml(formatScore(m.teamB))}</span>
+            <span>${escapeHtml(m.teamB.scoreText)}</span>
           </div>
           <p class="match-summary">${escapeHtml(m.summary)}</p>
         </article>
@@ -299,6 +344,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Escape") closeMatchModal();
   });
 
-  // Refresh every 2 minutes so 2 API calls/cycle fit comfortably inside your 100 hits/day free quota
-  setInterval(loadLiveMatches, 120000);
+  // Refresh every 3 minutes to conserve your free 100 hits/day API quota
+  setInterval(loadLiveMatches, 180000);
 });

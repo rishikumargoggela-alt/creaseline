@@ -254,7 +254,8 @@ function renderGameProgressChart(m) {
   const plotH = h - padT - padB;
 
   const oversCount = m.oversAxis.length;
-  const xAt = (idx) => padL + (idx / Math.max(1, oversCount - 1)) * plotW;
+  const stepX = plotW / Math.max(1, oversCount - 1);
+  const xAt = (idx) => padL + idx * stepX;
 
   const seriesA = m.teamAWorm.map((val, i) =>
     val === null
@@ -292,19 +293,77 @@ function renderGameProgressChart(m) {
     })
     .join("");
 
+  const hoverTargets = m.oversAxis
+    .map((ov, idx) => {
+      const colW = Math.max(10, stepX);
+      const rectX = Math.max(padL, xAt(idx) - colW / 2);
+      const dotA =
+        m.teamAWorm[idx] !== null
+          ? `<circle cx="${xAt(idx)}" cy="${yAt(seriesA[idx])}" r="3.5" fill="#38bdf8" opacity="0.85" />`
+          : "";
+      const dotB =
+        m.teamBWorm[idx] !== null
+          ? `<circle cx="${xAt(idx)}" cy="${yAt(seriesB[idx])}" r="3.5" fill="#f59e0b" opacity="0.85" />`
+          : "";
+
+      return `
+        <g class="chart-hover-col" data-over-idx="${idx}">
+          <rect x="${rectX}" y="${padT}" width="${colW}" height="${plotH}" fill="transparent" />
+          ${dotA}
+          ${dotB}
+        </g>
+      `;
+    })
+    .join("");
+
   wrap.innerHTML = `
-    <svg viewBox="0 0 ${w} ${h}" class="chart-svg" role="img" aria-label="Game progress chart">
+    <div id="game-chart-tooltip" class="chart-tooltip"></div>
+    <svg id="game-progress-svg" viewBox="0 0 ${w} ${h}" class="chart-svg" role="img" aria-label="Game progress chart">
       <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="#2b3848" />
       <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#2b3848" />
       ${xLabels}
       <path d="${buildPath(seriesB)}" fill="none" stroke="#f59e0b" stroke-width="2.5" />
       <path d="${buildPath(seriesA)}" fill="none" stroke="#38bdf8" stroke-width="2.5" />
+      ${hoverTargets}
     </svg>
     <div class="chart-legend">
       <span><i class="legend-dot" style="background:#38bdf8;"></i>${escapeHtml(m.teamA.code)}</span>
       <span><i class="legend-dot" style="background:#f59e0b;"></i>${escapeHtml(m.teamB.code)}</span>
     </div>
   `;
+
+  const tooltip = document.getElementById("game-chart-tooltip");
+  const svgEl = document.getElementById("game-progress-svg");
+  if (!tooltip || !svgEl) return;
+
+  svgEl.addEventListener("mouseleave", () => {
+    tooltip.style.display = "none";
+  });
+
+  wrap.querySelectorAll(".chart-hover-col").forEach((col) => {
+    col.addEventListener("mousemove", (e) => {
+      const idx = Number(col.getAttribute("data-over-idx"));
+      const ov = m.oversAxis[idx];
+      const runsA = m.teamAWorm[idx];
+      const runsB = m.teamBWorm[idx];
+      const rrA = runsA !== null ? (runsA / (idx + 1)).toFixed(2) : "—";
+      const rrB = runsB !== null ? (runsB / (idx + 1)).toFixed(2) : "—";
+
+      tooltip.innerHTML = `
+        <div style="font-weight:700;margin-bottom:4px;color:var(--accent);">Over ${escapeHtml(ov)}</div>
+        <div style="color:#38bdf8;">${escapeHtml(m.teamA.code)}: <strong>${runsA !== null ? `${runsA} runs` : "Yet to bat"}</strong> (RR: ${rrA})</div>
+        <div style="color:#f59e0b;">${escapeHtml(m.teamB.code)}: <strong>${runsB !== null ? `${runsB} runs` : "Yet to bat"}</strong> (RR: ${rrB})</div>
+      `;
+
+      const rect = wrap.getBoundingClientRect();
+      const left = Math.min(rect.width - 165, Math.max(6, e.clientX - rect.left + 12));
+      const top = Math.max(6, e.clientY - rect.top - 48);
+
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+      tooltip.style.display = "block";
+    });
+  });
 }
 
 function renderCommentary(m) {

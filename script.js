@@ -1,3 +1,5 @@
+const MAINTENANCE_MODE = true;
+
 const CRICKET_API_KEY = "5ebd5062-faaa-4357-a040-a991550ff58b";
 const API_BASE = "https://api.cricapi.com/v1";
 
@@ -24,7 +26,36 @@ let activeHistoryFormat = "ALL";
 let searchQuery = "";
 let historySearchQuery = "";
 
-// Local cache helper (conserves your 100 hits/day quota)
+function applyMaintenanceMode() {
+  if (!MAINTENANCE_MODE) return false;
+
+  const pill = document.getElementById("feed-status");
+  if (pill) {
+    pill.textContent = "● Under Maintenance";
+    pill.className = "status-pill status-sim";
+  }
+
+  const mainEl = document.querySelector("main.wrap");
+  if (!mainEl) return true;
+
+  mainEl.innerHTML = `
+    <section class="section" style="margin:56px 0;">
+      <div class="player-profile-card" style="text-align:center;padding:44px 24px;">
+        <span class="status-pill status-sim" style="margin-bottom:14px;">● Under Maintenance</span>
+        <h1 style="margin:0 0 10px;font-size:clamp(26px,4vw,42px);">CreaseLine. is under maintenance</h1>
+        <p style="margin:0 auto 20px;max-width:560px;color:#5b6863;font-size:15px;">
+          We are actively developing new features, match scorecards, player stats, and API quota optimizations.
+          Please check back shortly.
+        </p>
+        <span class="status-pill status-live">Development in Progress</span>
+      </div>
+    </section>
+  `;
+
+  return true;
+}
+
+// Local cache helper (conserves daily API quota)
 function getCached(key, maxAgeMs) {
   try {
     const raw = localStorage.getItem(`creaseline_${key}`);
@@ -46,6 +77,8 @@ function setCached(key, data) {
 }
 
 async function fetchCricApi(endpoint, params = {}, cacheTtlMs = 0) {
+  if (MAINTENANCE_MODE) return { status: "fail", reason: "Maintenance mode active" };
+
   const query = new URLSearchParams({ apikey: CRICKET_API_KEY, ...params }).toString();
   const cacheKey = `${endpoint}_${query}`;
 
@@ -126,6 +159,8 @@ function normalizeCricScore(m, idx) {
 }
 
 async function loadLiveMatches(forceRefresh = false) {
+  if (MAINTENANCE_MODE) return;
+
   try {
     const payload = await fetchCricApi("cricScore", {}, forceRefresh ? 0 : 180000);
 
@@ -210,7 +245,7 @@ function renderMatchCardHtml(m) {
 }
 
 // ==========================================
-// 2. OLD MATCHES HISTORY ARCHIVE (EASY ACCESS)
+// 2. OLD MATCHES HISTORY ARCHIVE
 // ==========================================
 function detectMatchFormat(m) {
   const rawType = String(m.matchType || "").toUpperCase();
@@ -257,6 +292,8 @@ function normalizeHistoryMatch(m, idx) {
 }
 
 async function loadMatchHistory(append = false) {
+  if (MAINTENANCE_MODE) return;
+
   const grid = document.getElementById("history-grid");
   const loadBtn = document.getElementById("load-history-btn");
   const moreBtn = document.getElementById("more-history-btn");
@@ -326,6 +363,8 @@ function renderHistoryMatches() {
 // 3. COMPLETE MATCH ANALYSIS & SCORECARD MODAL
 // ==========================================
 async function openFullMatchAnalysis(matchId) {
+  if (MAINTENANCE_MODE) return;
+
   const modal = document.getElementById("match-modal");
   const modalBody = document.getElementById("modal-body");
   if (!modal || !modalBody) return;
@@ -532,6 +571,8 @@ function renderAvatarHtml(name, photoUrl, sizeClass = "") {
 }
 
 async function searchPlayers(query) {
+  if (MAINTENANCE_MODE) return;
+
   const listEl = document.getElementById("player-results-list");
   const profileBox = document.getElementById("player-profile-box");
   if (!listEl || !profileBox) return;
@@ -577,6 +618,8 @@ async function searchPlayers(query) {
 }
 
 async function loadPlayerCareerStats(playerId, chipBtn = null) {
+  if (MAINTENANCE_MODE) return;
+
   if (chipBtn) {
     document.querySelectorAll(".player-chip").forEach((c) => c.classList.remove("active"));
     chipBtn.classList.add("active");
@@ -729,6 +772,8 @@ async function loadPlayerCareerStats(playerId, chipBtn = null) {
 // 5. SERIES POINTS TABLE
 // ==========================================
 async function loadRealPointsTable(seriesId, seriesName) {
+  if (MAINTENANCE_MODE) return;
+
   const heading = document.querySelector("#standings h2");
   const subtitle = document.querySelector("#standings .section-subtitle");
 
@@ -801,6 +846,8 @@ function renderStandings() {
 // INITIALIZATION & EVENT LISTENERS
 // ==========================================
 document.addEventListener("DOMContentLoaded", () => {
+  if (applyMaintenanceMode()) return;
+
   loadLiveMatches(false);
 
   document.getElementById("refresh-live-btn")?.addEventListener("click", () => {

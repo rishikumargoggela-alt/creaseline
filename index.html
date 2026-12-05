@@ -3,204 +3,196 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CreaseLine. — Live Scores, Scorecards, History &amp; Player Stats</title>
+  <title>CreaseLine. — Live Cricket Match Analysis &amp; Broadcast Center</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
-  <header class="site-header">
-    <div class="wrap nav">
-      <a href="#live-center" class="brand">Crease<span>Line.</span></a>
-      <nav class="nav-links" aria-label="Primary Navigation">
-        <a href="#live-center" class="active">Live Center</a>
-        <a href="#history-center">Match History</a>
-        <a href="#player-center">Player Stats</a>
-        <a href="#standings">Points Table</a>
+<body class="dark-theme">
+  <div class="app-shell">
+    <!-- LEFT SIDEBAR NAVIGATION -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <a href="#analysis-view" class="brand">Crease<span>Line.</span></a>
+        <span class="pro-badge">Broadcast</span>
+      </div>
+
+      <nav class="side-nav" aria-label="Broadcast Navigation">
+        <button type="button" class="side-link active" data-section="analysis-view">Match Analysis</button>
+        <button type="button" class="side-link" data-section="live-view">Live Matches</button>
+        <button type="button" class="side-link" data-section="history-view">Results &amp; History</button>
+        <button type="button" class="side-link" data-section="players-view">Player Stats</button>
+        <button type="button" class="side-link" data-section="standings-view">Points Table</button>
       </nav>
-    </div>
-  </header>
 
-  <main class="wrap">
-    <section class="hero">
-      <span class="eyebrow">Real-Time Cricket Analytics</span>
-      <h1>Every ball. Every scorecard. Every stat.</h1>
-      <p>
-        Track live international, premier league, and T10 matches, browse old match history
-        easily, open full scorecards &amp; match analysis, and view player photos and career stats.
-      </p>
-      <div class="hero-actions">
-        <a href="#live-center" class="btn btn-primary">Live Center</a>
-        <a href="#history-center" class="btn btn-secondary">Match History</a>
-        <a href="#player-center" class="btn btn-secondary">Player Career Stats</a>
+      <div class="sidebar-footer">
+        <span id="feed-status" class="status-pill status-sim">● Under Maintenance</span>
+        <button type="button" id="toggle-maint-btn" class="btn btn-ghost btn-xs">
+          Switch to Preview Data
+        </button>
       </div>
-    </section>
+    </aside>
 
-    <!-- 1. LIVE & RECENT MATCHES -->
-    <section id="live-center" class="section">
-      <div class="section-header">
-        <div>
-          <h2>Live &amp; Recent Matches</h2>
-          <span id="feed-status" class="status-pill status-sim">● Connecting to Live API...</span>
+    <!-- MAIN CONTENT AREA -->
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-meta">
+          <strong id="clock-display">--:--</strong>
+          <span id="match-date-label">Match Broadcast Center</span>
         </div>
-        <div class="controls">
-          <div class="filter-group" role="group" aria-label="Filter matches by status">
-            <button type="button" data-filter="ALL" class="filter-btn active">All</button>
-            <button type="button" data-filter="LIVE" class="filter-btn">Live</button>
-            <button type="button" data-filter="RESULT" class="filter-btn">Results</button>
-            <button type="button" data-filter="UPCOMING" class="filter-btn">Upcoming</button>
+        <div class="topbar-actions">
+          <input
+            id="global-search"
+            type="search"
+            class="search-input"
+            placeholder="Search match, team, or player..."
+            aria-label="Global search"
+          />
+        </div>
+      </header>
+
+      <!-- SECTION 1: BROADCAST MATCH ANALYSIS (REFERENCE LAYOUT) -->
+      <section id="analysis-view" class="view-section active">
+        <div class="match-selector-bar" id="match-selector-bar"></div>
+
+        <div class="analysis-layout">
+          <!-- CENTER BROADCAST COLUMN -->
+          <div class="center-col">
+            <!-- Match Banner -->
+            <div class="panel match-banner" id="match-banner"></div>
+
+            <!-- Score & Live Mini-Tables Row -->
+            <div class="score-mini-grid">
+              <div class="panel score-card" id="score-summary-card"></div>
+              <div class="panel mini-tables-card" id="live-mini-tables"></div>
+            </div>
+
+            <!-- Game Progress (Runs vs Overs Chart + Over Bars) -->
+            <div class="panel chart-panel">
+              <div class="panel-head">
+                <h3>Game Progress</h3>
+                <select id="chart-mode-select" class="mini-select" aria-label="Chart comparison mode">
+                  <option value="worm">Runs Progression (Worm)</option>
+                  <option value="runrate">Run Rate Curve</option>
+                </select>
+              </div>
+              <div class="chart-canvas-wrap" id="game-progress-chart"></div>
+            </div>
+
+            <!-- Ball-by-Ball Commentary -->
+            <div class="panel commentary-panel">
+              <div class="panel-head">
+                <h3>Commentary</h3>
+                <span class="muted-text" id="commentary-sub">Recent balls &amp; over wrap</span>
+              </div>
+              <div id="commentary-feed"></div>
+            </div>
           </div>
-          <input
-            id="search-input"
-            type="search"
-            class="search-input"
-            placeholder="Search team, series, or venue..."
-            aria-label="Search live matches"
-          />
-          <button type="button" id="refresh-live-btn" class="btn btn-secondary btn-sm">Refresh</button>
+
+          <!-- RIGHT COLUMN: PHOTOS, VIDEOS & FULL SCORECARD -->
+          <aside class="right-col">
+            <div class="panel media-panel">
+              <div class="panel-head">
+                <h3>Photos and Videos</h3>
+                <span class="muted-text">Key Moments</span>
+              </div>
+              <div id="highlights-strip" class="highlights-list"></div>
+            </div>
+
+            <div class="panel scorecard-panel">
+              <div class="panel-head">
+                <h3>Full Scorecard</h3>
+                <button type="button" id="toggle-full-sc-btn" class="btn btn-ghost btn-xs">
+                  Expand / Collapse
+                </button>
+              </div>
+              <div id="full-scorecard-box"></div>
+            </div>
+          </aside>
         </div>
-      </div>
+      </section>
 
-      <div id="matches-grid" class="matches-grid"></div>
-    </section>
-
-    <!-- 2. OLD MATCHES HISTORY ARCHIVE (EASY ACCESS) -->
-    <section id="history-center" class="section">
-      <div class="section-header">
-        <div>
-          <h2>Old Matches History Archive</h2>
-          <p class="section-subtitle">
-            Filter by format or team, or load older pages. Click any match for full scorecard &amp; analysis.
-          </p>
+      <!-- SECTION 2: LIVE MATCHES -->
+      <section id="live-view" class="view-section">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Live &amp; Recent Matches</h2>
+            <div class="filter-group">
+              <button type="button" data-filter="ALL" class="filter-btn active">All</button>
+              <button type="button" data-filter="LIVE" class="filter-btn">Live</button>
+              <button type="button" data-filter="RESULT" class="filter-btn">Results</button>
+              <button type="button" data-filter="UPCOMING" class="filter-btn">Upcoming</button>
+            </div>
+          </div>
+          <div id="matches-grid" class="matches-grid"></div>
         </div>
-        <div class="controls">
-          <input
-            id="history-search-input"
-            type="search"
-            class="search-input"
-            placeholder="Search team, year, or tournament..."
-            aria-label="Filter match history"
-          />
-          <button type="button" id="load-history-btn" class="btn btn-primary btn-sm">Load History</button>
-          <button type="button" id="more-history-btn" class="btn btn-secondary btn-sm" style="display:none;">
-            Older Matches (+25)
-          </button>
+      </section>
+
+      <!-- SECTION 3: OLD MATCHES HISTORY -->
+      <section id="history-view" class="view-section">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Old Matches History Archive</h2>
+            <div class="filter-group">
+              <button type="button" data-hfilter="ALL" class="hfilter-btn active">All</button>
+              <button type="button" data-hfilter="TEST" class="hfilter-btn">Test</button>
+              <button type="button" data-hfilter="ODI" class="hfilter-btn">ODI</button>
+              <button type="button" data-hfilter="T20" class="hfilter-btn">T20</button>
+              <button type="button" data-hfilter="T10" class="hfilter-btn">T10</button>
+              <button type="button" id="load-history-btn" class="btn btn-primary btn-xs">Load Archive</button>
+              <button type="button" id="more-history-btn" class="btn btn-ghost btn-xs" style="display:none;">
+                Older (+25)
+              </button>
+            </div>
+          </div>
+          <div id="history-grid" class="matches-grid"></div>
         </div>
-      </div>
+      </section>
 
-      <div class="history-toolbar">
-        <div class="filter-group" role="group" aria-label="Filter history by format">
-          <button type="button" data-hfilter="ALL" class="hfilter-btn active">All Formats</button>
-          <button type="button" data-hfilter="TEST" class="hfilter-btn">Test</button>
-          <button type="button" data-hfilter="ODI" class="hfilter-btn">ODI</button>
-          <button type="button" data-hfilter="T20" class="hfilter-btn">T20 / T20I</button>
-          <button type="button" data-hfilter="T10" class="hfilter-btn">T10</button>
+      <!-- SECTION 4: PLAYER STATS -->
+      <section id="players-view" class="view-section">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Player Career Stats</h2>
+            <form id="player-search-form" class="inline-form">
+              <input
+                id="player-search-input"
+                type="search"
+                class="search-input"
+                placeholder="Search player (e.g., Virat Kohli)..."
+                required
+              />
+              <button type="submit" class="btn btn-primary btn-xs">Search</button>
+            </form>
+          </div>
+          <div id="quick-players" class="quick-pills"></div>
+          <div id="player-results-list" class="player-chips"></div>
+          <div id="player-profile-box"></div>
         </div>
-        <span id="history-meta" class="history-meta">Archive not loaded yet</span>
-      </div>
+      </section>
 
-      <div id="history-grid" class="matches-grid">
-        <div class="empty-state">
-          Click <strong>Load History</strong> to fetch archived international, league &amp; T10 matches (cached locally to save API hits).
+      <!-- SECTION 5: POINTS TABLE -->
+      <section id="standings-view" class="view-section">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 id="standings-title">Series Points Table</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Team</th>
+                  <th>P</th>
+                  <th>W</th>
+                  <th>L</th>
+                  <th>NRR</th>
+                  <th>Pts</th>
+                </tr>
+              </thead>
+              <tbody id="standings-body"></tbody>
+            </table>
+          </div>
         </div>
-      </div>
-    </section>
-
-    <!-- 3. PLAYER CAREER STATS + PHOTOS + EASY SEARCH -->
-    <section id="player-center" class="section">
-      <div class="section-header">
-        <div>
-          <h2>Player Career Stats</h2>
-          <p class="section-subtitle">
-            Tap a quick player pill or type any name to view photo, profile, and batting &amp; bowling stats.
-          </p>
-        </div>
-        <form id="player-search-form" class="controls">
-          <input
-            id="player-search-input"
-            type="search"
-            class="search-input"
-            placeholder="Search player (e.g., Virat Kohli, Bumrah)..."
-            aria-label="Search player name"
-            autocomplete="off"
-            required
-          />
-          <button type="submit" class="btn btn-primary btn-sm">Search</button>
-        </form>
-      </div>
-
-      <div class="quick-players" aria-label="Popular players">
-        <span class="quick-label">Quick Search:</span>
-        <button type="button" class="quick-pill" data-player="Virat Kohli">Virat Kohli</button>
-        <button type="button" class="quick-pill" data-player="Rohit Sharma">Rohit Sharma</button>
-        <button type="button" class="quick-pill" data-player="Jasprit Bumrah">Jasprit Bumrah</button>
-        <button type="button" class="quick-pill" data-player="Hardik Pandya">Hardik Pandya</button>
-        <button type="button" class="quick-pill" data-player="Rashid Khan">Rashid Khan</button>
-        <button type="button" class="quick-pill" data-player="Glenn Maxwell">Glenn Maxwell</button>
-        <button type="button" class="quick-pill" data-player="Babar Azam">Babar Azam</button>
-        <button type="button" class="quick-pill" data-player="Pat Cummins">Pat Cummins</button>
-      </div>
-
-      <div id="player-results-list" class="player-chips"></div>
-      <div id="player-profile-box" class="player-profile-wrap">
-        <div class="empty-state">
-          Tap any player above or type a name to view their photo and Test, ODI, T20I &amp; IPL career statistics.
-        </div>
-      </div>
-    </section>
-
-    <!-- 4. SERIES POINTS TABLE -->
-    <section id="standings" class="section">
-      <div class="section-header">
-        <div>
-          <h2>Series Points Table</h2>
-          <p class="section-subtitle">Official standings for the active tournament series.</p>
-        </div>
-      </div>
-
-      <div class="table-wrap">
-        <table id="points-table" class="standings-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Team</th>
-              <th>P</th>
-              <th>W</th>
-              <th>L</th>
-              <th>NRR</th>
-              <th>Pts</th>
-            </tr>
-          </thead>
-          <tbody id="standings-body"></tbody>
-        </table>
-      </div>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="wrap footer-inner">
-      <span>CreaseLine. • Live Scores, Match Scorecards &amp; Career Analytics</span>
-      <span id="cache-note">Smart local caching enabled to conserve daily API hits</span>
-    </div>
-  </footer>
-
-  <!-- FULL MATCH ANALYSIS & SCORECARD MODAL -->
-  <div
-    id="match-modal"
-    class="modal-backdrop"
-    onclick="if (event.target === this) closeMatchModal();"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="modal-title"
-  >
-    <div class="modal-card modal-wide">
-      <button
-        type="button"
-        class="modal-close"
-        onclick="closeMatchModal()"
-        aria-label="Close match details"
-      >
-        &times;
-      </button>
-      <div id="modal-body"></div>
+      </section>
     </div>
   </div>
 

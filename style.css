@@ -356,7 +356,7 @@ select {
   font-size: 11px;
 }
 
-/* Game Progress SVG Chart */
+/* Game Progress Chart & Tooltips */
 .mini-select {
   background: var(--bg-soft);
   border: 1px solid var(--line);
@@ -389,6 +389,26 @@ select {
   height: 9px;
   border-radius: 50%;
   margin-right: 5px;
+}
+
+.chart-tooltip {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+  background: #0d131a;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  z-index: 10;
+  min-width: 145px;
+}
+
+.chart-hover-col {
+  cursor: crosshair;
 }
 
 /* Commentary */

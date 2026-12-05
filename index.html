@@ -24,8 +24,8 @@
       <span class="eyebrow">Real-Time Cricket Analytics</span>
       <h1>Every ball. Every scorecard. Every stat.</h1>
       <p>
-        Track live international, premier league, and T10 matches, explore past results,
-        open full batting and bowling scorecards, and look up player career records.
+        Track live international, premier league, and T10 matches, browse old match history
+        easily, open full scorecards &amp; match analysis, and view player photos and career stats.
       </p>
       <div class="hero-actions">
         <a href="#live-center" class="btn btn-primary">Live Center</a>
@@ -62,13 +62,13 @@
       <div id="matches-grid" class="matches-grid"></div>
     </section>
 
-    <!-- 2. OLD MATCHES HISTORY ARCHIVE -->
+    <!-- 2. OLD MATCHES HISTORY ARCHIVE (EASY ACCESS) -->
     <section id="history-center" class="section">
       <div class="section-header">
         <div>
           <h2>Old Matches History Archive</h2>
           <p class="section-subtitle">
-            Browse completed international, league, and T10 fixtures. Click any match for full scorecard &amp; analysis.
+            Filter by format or team, or load older pages. Click any match for full scorecard &amp; analysis.
           </p>
         </div>
         <div class="controls">
@@ -76,30 +76,41 @@
             id="history-search-input"
             type="search"
             class="search-input"
-            placeholder="Filter archive by team or tournament..."
+            placeholder="Search team, year, or tournament..."
             aria-label="Filter match history"
           />
-          <button type="button" id="load-history-btn" class="btn btn-primary btn-sm">Load Match History</button>
+          <button type="button" id="load-history-btn" class="btn btn-primary btn-sm">Load History</button>
           <button type="button" id="more-history-btn" class="btn btn-secondary btn-sm" style="display:none;">
-            Load Older Matches (+25)
+            Older Matches (+25)
           </button>
         </div>
       </div>
 
+      <div class="history-toolbar">
+        <div class="filter-group" role="group" aria-label="Filter history by format">
+          <button type="button" data-hfilter="ALL" class="hfilter-btn active">All Formats</button>
+          <button type="button" data-hfilter="TEST" class="hfilter-btn">Test</button>
+          <button type="button" data-hfilter="ODI" class="hfilter-btn">ODI</button>
+          <button type="button" data-hfilter="T20" class="hfilter-btn">T20 / T20I</button>
+          <button type="button" data-hfilter="T10" class="hfilter-btn">T10</button>
+        </div>
+        <span id="history-meta" class="history-meta">Archive not loaded yet</span>
+      </div>
+
       <div id="history-grid" class="matches-grid">
         <div class="empty-state">
-          Click <strong>Load Match History</strong> to fetch archived international &amp; major league scorecards (cached locally to save API hits).
+          Click <strong>Load History</strong> to fetch archived international, league &amp; T10 matches (cached locally to save API hits).
         </div>
       </div>
     </section>
 
-    <!-- 3. PLAYER CAREER STATS -->
+    <!-- 3. PLAYER CAREER STATS + PHOTOS + EASY SEARCH -->
     <section id="player-center" class="section">
       <div class="section-header">
         <div>
           <h2>Player Career Stats</h2>
           <p class="section-subtitle">
-            Search any international or league cricketer to view batting and bowling career numbers across formats.
+            Tap a quick player pill or type any name to view photo, profile, and batting &amp; bowling stats.
           </p>
         </div>
         <form id="player-search-form" class="controls">
@@ -107,18 +118,31 @@
             id="player-search-input"
             type="search"
             class="search-input"
-            placeholder="e.g., Virat Kohli, Jasprit Bumrah, Rashid Khan..."
+            placeholder="Search player (e.g., Virat Kohli, Bumrah)..."
             aria-label="Search player name"
+            autocomplete="off"
             required
           />
-          <button type="submit" class="btn btn-primary btn-sm">Search Player</button>
+          <button type="submit" class="btn btn-primary btn-sm">Search</button>
         </form>
+      </div>
+
+      <div class="quick-players" aria-label="Popular players">
+        <span class="quick-label">Quick Search:</span>
+        <button type="button" class="quick-pill" data-player="Virat Kohli">Virat Kohli</button>
+        <button type="button" class="quick-pill" data-player="Rohit Sharma">Rohit Sharma</button>
+        <button type="button" class="quick-pill" data-player="Jasprit Bumrah">Jasprit Bumrah</button>
+        <button type="button" class="quick-pill" data-player="Hardik Pandya">Hardik Pandya</button>
+        <button type="button" class="quick-pill" data-player="Rashid Khan">Rashid Khan</button>
+        <button type="button" class="quick-pill" data-player="Glenn Maxwell">Glenn Maxwell</button>
+        <button type="button" class="quick-pill" data-player="Babar Azam">Babar Azam</button>
+        <button type="button" class="quick-pill" data-player="Pat Cummins">Pat Cummins</button>
       </div>
 
       <div id="player-results-list" class="player-chips"></div>
       <div id="player-profile-box" class="player-profile-wrap">
         <div class="empty-state">
-          Search a player above to inspect biographical details and Test, ODI, T20I &amp; IPL career statistics.
+          Tap any player above or type a name to view their photo and Test, ODI, T20I &amp; IPL career statistics.
         </div>
       </div>
     </section>

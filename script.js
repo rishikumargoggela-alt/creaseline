@@ -1,4 +1,4 @@
-// Set MAINTENANCE_MODE = true to block live API calls while developing.
+// Set MAINTENANCE_MODE = true to block live API calls while developing (0 API hits).
 // Set MAINTENANCE_MODE = false when your daily API quota is ready and you want live data.
 let MAINTENANCE_MODE = true;
 

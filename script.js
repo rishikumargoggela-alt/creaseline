@@ -167,7 +167,7 @@ async function loadMatches() {
   }
 
   try {
-    const params = new URLSearchParams({ limit: "48" });
+    const params = new URLSearchParams({ limit: "100" });
     if (activeFilter !== "ALL") params.set("status", activeFilter);
     if (searchQuery) params.set("q", searchQuery);
 

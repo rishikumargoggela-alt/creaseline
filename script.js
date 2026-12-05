@@ -1,9 +1,21 @@
-// Set MAINTENANCE_MODE = true to block live API calls while developing (0 API hits).
-// Set MAINTENANCE_MODE = false when your daily API quota is ready and you want live data.
+// Keep MAINTENANCE_MODE = true while developing (0 API hits).
+// Set MAINTENANCE_MODE = false when your daily API quota is available and you want live data.
 let MAINTENANCE_MODE = true;
 
 const CRICKET_API_KEY = "5ebd5062-faaa-4357-a040-a991550ff58b";
 const API_BASE = "https://api.cricapi.com/v1";
+
+const MAJOR_CRICKET_KEYWORDS = [
+  "india", "australia", "england", "south africa", "new zealand",
+  "pakistan", "sri lanka", "west indies", "bangladesh", "afghanistan",
+  "ireland", "zimbabwe", "netherlands", "scotland", "namibia", "nepal", "usa", "oman",
+  "uae", "united arab emirates", "canada", "kuwait", "jersey", "italy", "uganda",
+  "icc", "world cup", "champions trophy", "ashes", "border-gavaskar", "qualifier",
+  "ipl", "indian premier league", "wpl", "bbl", "big bash", "psl", "cpl",
+  "sa20", "ilt20", "the hundred", "mlc", "major league cricket",
+  "syed mushtaq", "ranji", "vijay hazare",
+  "t10", "abu dhabi t10", "zim afro t10", "us masters t10", "lanka t10"
+];
 
 const SAMPLE_MATCHES = [
   {
@@ -141,6 +153,9 @@ const SAMPLE_PLAYERS = [
   }
 ];
 
+let liveMatchesFeed = [];
+let historyMatchesFeed = [];
+let historyOffset = 0;
 let selectedMatchId = SAMPLE_MATCHES[0].id;
 let selectedPlayerName = SAMPLE_PLAYERS[0].name;
 let chartMode = "worm";
@@ -157,6 +172,143 @@ function escapeHtml(val) {
     .replace(/"/g, "&quot;");
 }
 
+function getCached(key, maxAgeMs) {
+  try {
+    const raw = localStorage.getItem(`creaseline_${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Date.now() - parsed.ts > maxAgeMs) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function setCached(key, data) {
+  try {
+    localStorage.setItem(`creaseline_${key}`, JSON.stringify({ ts: Date.now(), data }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+async function fetchCricApi(endpoint, params = {}, cacheTtlMs = 0) {
+  if (MAINTENANCE_MODE) {
+    return { status: "fail", reason: "Maintenance mode active (0 API hits)" };
+  }
+
+  const query = new URLSearchParams({ apikey: CRICKET_API_KEY, ...params }).toString();
+  const cacheKey = `${endpoint}_${query}`;
+
+  if (cacheTtlMs > 0) {
+    const cached = getCached(cacheKey, cacheTtlMs);
+    if (cached) return cached;
+  }
+
+  const res = await fetch(`${API_BASE}/${endpoint}?${query}`);
+  const json = await res.json();
+
+  if (json.status === "success" && cacheTtlMs > 0) {
+    setCached(cacheKey, json);
+  }
+  return json;
+}
+
+function isMajorCricketItem(item) {
+  const haystack = `${item.name || ""} ${item.series || ""} ${item.t1 || ""} ${item.t2 || ""} ${(item.teams || []).join(" ")}`.toLowerCase();
+  if (haystack.includes("softball") || haystack.includes("tape ball")) return false;
+  return MAJOR_CRICKET_KEYWORDS.some((kw) => haystack.includes(kw));
+}
+
+function makeTeamCode(name) {
+  const clean = String(name || "TM").replace(/\s*\[.*?\]\s*/g, "").trim();
+  const words = clean.split(/\s+/);
+  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
+  return words.map((w) => w[0]).join("").slice(0, 3).toUpperCase();
+}
+
+function extractScoreAndOvers(scoreStr) {
+  const raw = String(scoreStr || "").trim();
+  if (!raw) return { score: "Yet to bat", overs: "0" };
+  const match = raw.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  if (match) return { score: match[1].trim(), overs: match[2].trim() };
+  return { score: raw, overs: "—" };
+}
+
+function buildFallbackWorm(runsText, oversText, isTeamA) {
+  const runsMatch = String(runsText || "").match(/(\d+)/);
+  const oversMatch = String(oversText || "").match(/(\d+(?:\.\d+)?)/);
+  const totalRuns = runsMatch ? Number(runsMatch[1]) : 0;
+  const maxOv = oversMatch ? Math.min(20, Math.max(1, Math.ceil(Number(oversMatch[1])))) : 0;
+  const axis = Array.from({ length: 20 }, (_, i) => i + 1);
+
+  if (totalRuns <= 0 || maxOv <= 0) {
+    return {
+      oversAxis: axis,
+      worm: Array(20).fill(null)
+    };
+  }
+
+  const worm = axis.map((ov) => {
+    if (ov > maxOv) return null;
+    const ratio = ov / maxOv;
+    const wave = isTeamA ? 0.96 : 1.03;
+    return Math.min(totalRuns, Math.max(1, Math.round(totalRuns * ratio * wave)));
+  });
+  worm[maxOv - 1] = totalRuns;
+  return { oversAxis: axis, worm };
+}
+
+function normalizeLiveMatch(m, idx) {
+  const ms = String(m.ms || "").toLowerCase();
+  const status = ms === "live" ? "LIVE" : ms === "result" ? "RESULT" : "UPCOMING";
+  const nameA = String(m.t1 || "Team A").replace(/\s*\[.*?\]\s*/g, "").trim();
+  const nameB = String(m.t2 || "Team B").replace(/\s*\[.*?\]\s*/g, "").trim();
+  const partA = extractScoreAndOvers(m.t1s);
+  const partB = extractScoreAndOvers(m.t2s);
+
+  const wormA = buildFallbackWorm(partA.score, partA.overs, true);
+  const wormB = buildFallbackWorm(partB.score, partB.overs, false);
+  const oversNum = parseFloat(partA.overs) || parseFloat(partB.overs) || 0;
+  const runsNum = parseInt((partA.score.match(/\d+/) || partB.score.match(/\d+/) || ["0"])[0], 10);
+  const crr = oversNum > 0 ? (runsNum / oversNum).toFixed(2) : "—";
+
+  return {
+    id: m.id || `live-${idx}`,
+    seriesId: m.series_id || null,
+    series: m.series || `${(m.matchType || "T20").toUpperCase()} Match`,
+    venue: m.venue || "International Venue",
+    date: m.dateTimeGMT ? m.dateTimeGMT.split("T")[0] : "Live Feed",
+    status,
+    format: String(m.matchType || "T20").toUpperCase(),
+    teamA: { code: makeTeamCode(nameA), name: nameA, score: partA.score, overs: partA.overs },
+    teamB: { code: makeTeamCode(nameB), name: nameB, score: partB.score, overs: partB.overs },
+    targetLine: m.status || "Scheduled",
+    crr,
+    rrr: "—",
+    batters: [],
+    bowlers: [],
+    oversAxis: wormA.oversAxis,
+    teamAWorm: wormA.worm,
+    teamBWorm: wormB.worm,
+    recentBalls: [],
+    commentary: [
+      { over: "MATCH STATUS", text: m.status || "Click to load full scorecard & analysis from CricketData.org." }
+    ],
+    highlights: [
+      { tag: status, caption: `${nameA} vs ${nameB} — ${m.status || m.venue || "CricketData Feed"}` }
+    ],
+    innings: []
+  };
+}
+
+function getMatchesPool() {
+  if (MAINTENANCE_MODE || liveMatchesFeed.length === 0) {
+    return SAMPLE_MATCHES;
+  }
+  return liveMatchesFeed;
+}
+
 function updateClock() {
   const clockEl = document.getElementById("clock-display");
   if (!clockEl) return;
@@ -164,23 +316,25 @@ function updateClock() {
   clockEl.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function updateStatusBadge() {
+function updateStatusBadge(customLabel = "") {
   const pill = document.getElementById("feed-status");
   const btn = document.getElementById("toggle-maint-btn");
   if (!pill) return;
+
   if (MAINTENANCE_MODE) {
-    pill.textContent = "● Maintenance (0 API Hits)";
+    pill.textContent = customLabel || "● Maintenance (0 API Hits)";
     pill.className = "status-pill status-sim";
     if (btn) btn.textContent = "Switch to Live API Mode";
   } else {
-    pill.textContent = "● Live API Enabled";
+    pill.textContent = customLabel || "● Live API Enabled";
     pill.className = "status-pill status-live";
     if (btn) btn.textContent = "Enable Maintenance Mode";
   }
 }
 
 function getActiveMatch() {
-  return SAMPLE_MATCHES.find((m) => m.id === selectedMatchId) || SAMPLE_MATCHES[0];
+  const pool = [...getMatchesPool(), ...historyMatchesFeed];
+  return pool.find((m) => m.id === selectedMatchId) || getMatchesPool()[0] || SAMPLE_MATCHES[0];
 }
 
 function matchesSearchQuery(match, query) {
@@ -209,10 +363,11 @@ function renderMatchSelector() {
   const bar = document.getElementById("match-selector-bar");
   if (!bar) return;
 
-  const filtered = SAMPLE_MATCHES.filter((m) => matchesSearchQuery(m, searchTerm));
-  const list = filtered.length > 0 ? filtered : SAMPLE_MATCHES;
+  const pool = getMatchesPool();
+  const filtered = pool.filter((m) => matchesSearchQuery(m, searchTerm));
+  const list = filtered.length > 0 ? filtered : pool;
 
-  if (!filtered.some((m) => m.id === selectedMatchId)) {
+  if (!filtered.some((m) => m.id === selectedMatchId) && list[0]) {
     selectedMatchId = list[0].id;
   }
 
@@ -231,9 +386,75 @@ function renderMatchSelector() {
     .join("");
 }
 
-function selectMatch(id) {
+async function selectMatch(id) {
   selectedMatchId = id;
   renderBroadcastMatch();
+
+  const current = getActiveMatch();
+  if (!MAINTENANCE_MODE && current && (!current.innings || current.innings.length === 0)) {
+    await hydrateMatchScorecard(current);
+    renderBroadcastMatch();
+  }
+}
+
+async function hydrateMatchScorecard(matchObj) {
+  if (MAINTENANCE_MODE || !matchObj?.id) return;
+  const payload = await fetchCricApi("match_scorecard", { id: matchObj.id }, 600000);
+  if (payload.status !== "success" || !payload.data) return;
+
+  const data = payload.data;
+  const scorecards = Array.isArray(data.scorecard) ? data.scorecard : [];
+  if (scorecards.length === 0) return;
+
+  const batters = [];
+  const bowlers = [];
+
+  scorecards.forEach((inn) => {
+    (inn.batting || []).slice(0, 4).forEach((b) => {
+      batters.push({
+        name: b.batsman?.name || "Batter",
+        r: b.r ?? 0,
+        b: b.b ?? 0,
+        f4: b["4s"] ?? 0,
+        s6: b["6s"] ?? 0,
+        sr: b.sr ?? "0.0"
+      });
+    });
+    (inn.bowling || []).slice(0, 3).forEach((bw) => {
+      bowlers.push({
+        name: bw.bowler?.name || "Bowler",
+        o: bw.o ?? 0,
+        m: bw.m ?? 0,
+        r: bw.r ?? 0,
+        w: bw.w ?? 0,
+        eco: bw.eco ?? "0.0"
+      });
+    });
+  });
+
+  matchObj.batters = batters.slice(0, 2);
+  matchObj.bowlers = bowlers.slice(0, 2);
+  matchObj.targetLine = data.status || matchObj.targetLine;
+  matchObj.innings = scorecards.map((inn) => ({
+    title: inn.inning || "Innings Scorecard",
+    batting: (inn.batting || []).map((b) => ({
+      name: b.batsman?.name || "Batter",
+      dismissal: b["dismissal-text"] || "not out",
+      r: b.r ?? 0,
+      b: b.b ?? 0,
+      f4: b["4s"] ?? 0,
+      s6: b["6s"] ?? 0,
+      sr: b.sr ?? "0.0"
+    })),
+    bowling: (inn.bowling || []).map((bw) => ({
+      name: bw.bowler?.name || "Bowler",
+      o: bw.o ?? 0,
+      m: bw.m ?? 0,
+      r: bw.r ?? 0,
+      w: bw.w ?? 0,
+      eco: bw.eco ?? "0.0"
+    }))
+  }));
 }
 
 function renderBroadcastMatch() {
@@ -245,7 +466,7 @@ function renderBroadcastMatch() {
     <div>
       <span class="live-tag">${escapeHtml(m.status)}</span>
       <h1>${escapeHtml(m.series)}</h1>
-      <div class="muted-text">Live from ${escapeHtml(m.venue)}</div>
+      <div class="muted-text">${escapeHtml(m.venue)}</div>
     </div>
     <div class="muted-text">${escapeHtml(m.date)}</div>
   `;
@@ -270,31 +491,35 @@ function renderBroadcastMatch() {
     </div>
   `;
 
-  const batterRows = m.batters
-    .map(
-      (b) => `
-        <tr>
-          <td><strong>${escapeHtml(b.name)}</strong></td>
-          <td><strong>${b.r}</strong> (${b.b})</td>
-          <td>${b.f4}</td>
-          <td>${b.s6}</td>
-          <td>${escapeHtml(b.sr)}</td>
-        </tr>
-      `
-    )
-    .join("");
+  const batterRows = (m.batters || []).length
+    ? m.batters
+        .map(
+          (b) => `
+          <tr>
+            <td><strong>${escapeHtml(b.name)}</strong></td>
+            <td><strong>${b.r}</strong> (${b.b})</td>
+            <td>${b.f4}</td>
+            <td>${b.s6}</td>
+            <td>${escapeHtml(b.sr)}</td>
+          </tr>
+        `
+        )
+        .join("")
+    : `<tr><td colspan="5" class="muted-text">Open scorecard or switch match for full batter table</td></tr>`;
 
-  const bowlerRows = m.bowlers
-    .map(
-      (bw) => `
-        <tr>
-          <td><strong>${escapeHtml(bw.name)}</strong></td>
-          <td>${escapeHtml(bw.o)}-${bw.m}-${bw.r}-${bw.w}</td>
-          <td>${escapeHtml(bw.eco)}</td>
-        </tr>
-      `
-    )
-    .join("");
+  const bowlerRows = (m.bowlers || []).length
+    ? m.bowlers
+        .map(
+          (bw) => `
+          <tr>
+            <td><strong>${escapeHtml(bw.name)}</strong></td>
+            <td>${escapeHtml(bw.o)}-${bw.m}-${bw.r}-${bw.w}</td>
+            <td>${escapeHtml(bw.eco)}</td>
+          </tr>
+        `
+        )
+        .join("")
+    : `<tr><td colspan="3" class="muted-text">Bowling figures appear once innings scorecard loads</td></tr>`;
 
   document.getElementById("live-mini-tables").innerHTML = `
     <table class="mini-table">
@@ -331,18 +556,10 @@ function renderGameProgressChart(m) {
   const xAt = (idx) => padL + idx * stepX;
 
   const seriesA = m.teamAWorm.map((val, i) =>
-    val === null
-      ? null
-      : chartMode === "worm"
-      ? val
-      : Number((val / (i + 1)).toFixed(2))
+    val === null ? null : chartMode === "worm" ? val : Number((val / (i + 1)).toFixed(2))
   );
   const seriesB = m.teamBWorm.map((val, i) =>
-    val === null
-      ? null
-      : chartMode === "worm"
-      ? val
-      : Number((val / (i + 1)).toFixed(2))
+    val === null ? null : chartMode === "worm" ? val : Number((val / (i + 1)).toFixed(2))
   );
 
   const numericVals = [...seriesA, ...seriesB].filter((v) => v !== null);
@@ -443,14 +660,14 @@ function renderCommentary(m) {
   const feed = document.getElementById("commentary-feed");
   if (!feed) return;
 
-  const pills = m.recentBalls
+  const pills = (m.recentBalls || [])
     .map((b) => {
       const cls = b === "4" ? "ball-4" : b === "6" ? "ball-6" : b === "W" ? "ball-w" : "";
       return `<span class="ball-pill ${cls}">${escapeHtml(b)}</span>`;
     })
     .join("");
 
-  const items = m.commentary
+  const items = (m.commentary || [])
     .map((c) =>
       c.isOverWrap
         ? `<div class="over-wrap-box"><strong>${escapeHtml(c.over)}</strong> — ${escapeHtml(c.text)}</div>`
@@ -458,13 +675,13 @@ function renderCommentary(m) {
     )
     .join("");
 
-  feed.innerHTML = `<div class="ball-pills-row">${pills}</div>${items}`;
+  feed.innerHTML = `${pills ? `<div class="ball-pills-row">${pills}</div>` : ""}${items}`;
 }
 
 function renderHighlights(m) {
   const box = document.getElementById("highlights-strip");
   if (!box) return;
-  box.innerHTML = m.highlights
+  box.innerHTML = (m.highlights || [])
     .map(
       (h) => `
         <div class="highlight-card">
@@ -484,9 +701,18 @@ function renderFullScorecard(m) {
     return;
   }
 
+  if (!m.innings || m.innings.length === 0) {
+    box.innerHTML = `<p class="muted-text">${
+      MAINTENANCE_MODE
+        ? "Maintenance mode active (0 API hits). Switch to Live API Mode to fetch innings scorecards."
+        : "No innings scorecard rows returned yet for this fixture."
+    }</p>`;
+    return;
+  }
+
   box.innerHTML = m.innings
     .map((inn) => {
-      const batRows = inn.batting
+      const batRows = (inn.batting || [])
         .map(
           (b) => `
             <tr>
@@ -501,7 +727,7 @@ function renderFullScorecard(m) {
         )
         .join("");
 
-      const bowlRows = inn.bowling
+      const bowlRows = (inn.bowling || [])
         .map(
           (bw) => `
             <tr>
@@ -541,7 +767,7 @@ function renderMatchesGrid() {
   const matchesGrid = document.getElementById("matches-grid");
   if (!matchesGrid) return;
 
-  const filtered = SAMPLE_MATCHES.filter((m) => {
+  const filtered = getMatchesPool().filter((m) => {
     const statusOk = activeMatchFilter === "ALL" || m.status === activeMatchFilter;
     return statusOk && matchesSearchQuery(m, searchTerm);
   });
@@ -568,7 +794,8 @@ function renderHistoryGrid() {
   const historyGrid = document.getElementById("history-grid");
   if (!historyGrid) return;
 
-  const filtered = SAMPLE_MATCHES.filter((m) => {
+  const source = !MAINTENANCE_MODE && historyMatchesFeed.length > 0 ? historyMatchesFeed : SAMPLE_MATCHES;
+  const filtered = source.filter((m) => {
     const fmtOk = activeHistoryFilter === "ALL" || (m.format || "T20") === activeHistoryFilter;
     return fmtOk && matchesSearchQuery(m, searchTerm);
   });
@@ -586,6 +813,115 @@ function renderHistoryGrid() {
         <div style="font-weight:700;margin-top:6px;">${escapeHtml(m.teamA.code)} ${escapeHtml(m.teamA.score)} vs ${escapeHtml(m.teamB.code)} ${escapeHtml(m.teamB.score)}</div>
         <div style="font-size:12px;color:var(--accent);margin-top:6px;">${escapeHtml(m.targetLine)}</div>
       </div>
+    `
+    )
+    .join("");
+}
+
+async function loadLiveApiData() {
+  if (MAINTENANCE_MODE) {
+    updateStatusBadge("● Maintenance (0 API Hits)");
+    return;
+  }
+
+  const scoreJson = await fetchCricApi("cricScore", {}, 180000);
+  if (scoreJson.status === "success" && Array.isArray(scoreJson.data)) {
+    const priority = { LIVE: 0, UPCOMING: 1, RESULT: 2 };
+    liveMatchesFeed = scoreJson.data
+      .filter(isMajorCricketItem)
+      .map(normalizeLiveMatch)
+      .sort((a, b) => priority[a.status] - priority[b.status])
+      .slice(0, 24);
+
+    if (liveMatchesFeed.length > 0) {
+      selectedMatchId = liveMatchesFeed[0].id;
+      updateStatusBadge(`● Live API (${liveMatchesFeed.length} Matches)`);
+      renderBroadcastMatch();
+      renderMatchesGrid();
+      await hydrateMatchScorecard(liveMatchesFeed[0]);
+      renderBroadcastMatch();
+
+      const seriesMatch = liveMatchesFeed.find((m) => m.seriesId);
+      if (seriesMatch) {
+        await loadSeriesPoints(seriesMatch.seriesId, seriesMatch.series);
+      }
+    }
+  } else {
+    updateStatusBadge(`● API Notice: ${scoreJson.reason || "Check quota"}`);
+  }
+}
+
+async function loadHistoryArchive(append = false) {
+  if (MAINTENANCE_MODE) return;
+  if (!append) {
+    historyOffset = 0;
+    historyMatchesFeed = [];
+  }
+
+  const json = await fetchCricApi("matches", { offset: String(historyOffset) }, 1800000);
+  if (json.status === "success" && Array.isArray(json.data)) {
+    const items = json.data.filter(isMajorCricketItem).map((m, i) => ({
+      id: m.id || `hist-${historyOffset + i}`,
+      seriesId: m.series_id || null,
+      series: m.name || "Archived Match",
+      venue: m.venue || "International Venue",
+      date: m.date || "",
+      status: m.matchEnded ? "RESULT" : m.matchStarted ? "LIVE" : "UPCOMING",
+      format: String(m.matchType || "T20").toUpperCase(),
+      teamA: {
+        code: makeTeamCode(m.teams?.[0]),
+        name: m.teams?.[0] || "Team A",
+        score: m.score?.[0] ? `${m.score[0].r}/${m.score[0].w}` : "—",
+        overs: m.score?.[0]?.o ? String(m.score[0].o) : "—"
+      },
+      teamB: {
+        code: makeTeamCode(m.teams?.[1]),
+        name: m.teams?.[1] || "Team B",
+        score: m.score?.[1] ? `${m.score[1].r}/${m.score[1].w}` : "—",
+        overs: m.score?.[1]?.o ? String(m.score[1].o) : "—"
+      },
+      targetLine: m.status || "Completed",
+      crr: "—",
+      rrr: "—",
+      batters: [],
+      bowlers: [],
+      oversAxis: Array.from({ length: 20 }, (_, k) => k + 1),
+      teamAWorm: Array(20).fill(null),
+      teamBWorm: Array(20).fill(null),
+      recentBalls: [],
+      commentary: [{ over: "ARCHIVE", text: m.status || m.name || "Match archive entry" }],
+      highlights: [{ tag: "ARCHIVE", caption: m.name || "Archived fixture" }],
+      innings: []
+    }));
+
+    historyMatchesFeed = [...historyMatchesFeed, ...items];
+    historyOffset += 25;
+    const moreBtn = document.getElementById("more-history-btn");
+    if (moreBtn) moreBtn.style.display = "inline-flex";
+    renderHistoryGrid();
+  }
+}
+
+async function loadSeriesPoints(seriesId, seriesName) {
+  if (MAINTENANCE_MODE || !seriesId) return;
+  const json = await fetchCricApi("series_points", { id: seriesId }, 1800000);
+  const tbody = document.getElementById("standings-body");
+  const titleEl = document.getElementById("standings-title");
+  if (!tbody || json.status !== "success" || !Array.isArray(json.data) || json.data.length === 0) return;
+
+  if (titleEl && seriesName) titleEl.textContent = `${seriesName} — Points Table`;
+  tbody.innerHTML = json.data
+    .map(
+      (team, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><strong>${escapeHtml(team.teamname || team.shortname || "Team")}</strong></td>
+        <td>${escapeHtml(team.matches ?? 0)}</td>
+        <td>${escapeHtml(team.wins ?? 0)}</td>
+        <td>${escapeHtml(team.loss ?? 0)}</td>
+        <td>${escapeHtml(team.nrr ?? "0.000")}</td>
+        <td><strong>${escapeHtml(team.points ?? 0)}</strong></td>
+      </tr>
     `
     )
     .join("");
@@ -628,7 +964,7 @@ function renderSecondarySections() {
   renderPlayerStatsSection();
 
   const standingsBody = document.getElementById("standings-body");
-  if (standingsBody) {
+  if (standingsBody && (MAINTENANCE_MODE || standingsBody.children.length === 0)) {
     standingsBody.innerHTML = `
       <tr><td>1</td><td><strong>India</strong></td><td>5</td><td>4</td><td>1</td><td>+1.240</td><td><strong>8</strong></td></tr>
       <tr><td>2</td><td><strong>Australia</strong></td><td>5</td><td>3</td><td>2</td><td>+0.810</td><td><strong>6</strong></td></tr>
@@ -699,6 +1035,10 @@ document.addEventListener("DOMContentLoaded", () => {
   renderBroadcastMatch();
   renderSecondarySections();
 
+  if (!MAINTENANCE_MODE) {
+    loadLiveApiData();
+  }
+
   document.querySelectorAll(".side-link").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchSection(btn.getAttribute("data-section"));
@@ -708,18 +1048,14 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("global-search")?.addEventListener("input", (e) => {
     const val = e.target.value;
     const playerInput = document.getElementById("player-search-input");
-    if (playerInput && playerInput.value !== val) {
-      playerInput.value = val;
-    }
+    if (playerInput && playerInput.value !== val) playerInput.value = val;
     applyLiveSearch(val);
   });
 
   document.getElementById("player-search-input")?.addEventListener("input", (e) => {
     const val = e.target.value;
     const globalInput = document.getElementById("global-search");
-    if (globalInput && globalInput.value !== val) {
-      globalInput.value = val;
-    }
+    if (globalInput && globalInput.value !== val) globalInput.value = val;
     applyLiveSearch(val);
   });
 
@@ -749,6 +1085,14 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  document.getElementById("load-history-btn")?.addEventListener("click", () => {
+    loadHistoryArchive(false);
+  });
+
+  document.getElementById("more-history-btn")?.addEventListener("click", () => {
+    loadHistoryArchive(true);
+  });
+
   document.getElementById("chart-mode-select")?.addEventListener("change", (e) => {
     chartMode = e.target.value;
     renderGameProgressChart(getActiveMatch());
@@ -762,6 +1106,10 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("toggle-maint-btn")?.addEventListener("click", () => {
     MAINTENANCE_MODE = !MAINTENANCE_MODE;
     updateStatusBadge();
+    renderBroadcastMatch();
     renderSecondarySections();
+    if (!MAINTENANCE_MODE) {
+      loadLiveApiData();
+    }
   });
 });

@@ -1,9 +1,5 @@
 const CRICKET_API_KEY = "5ebd5062-faaa-4357-a040-a991550ff58b";
-
-const MATCHES_PAGE_1 = `https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(CRICKET_API_KEY)}&offset=0`;
-const MATCHES_PAGE_2 = `https://api.cricapi.com/v1/currentMatches?apikey=${encodeURIComponent(CRICKET_API_KEY)}&offset=25`;
-const CRIC_SCORE_URL = `https://api.cricapi.com/v1/cricScore?apikey=${encodeURIComponent(CRICKET_API_KEY)}`;
-const SERIES_POINTS_API_BASE = `https://api.cricapi.com/v1/series_points?apikey=${encodeURIComponent(CRICKET_API_KEY)}`;
+const API_BASE = "https://api.cricapi.com/v1";
 
 // Major international teams, premier T20 leagues, Indian domestic & T10 leagues
 const MAJOR_CRICKET_KEYWORDS = [
@@ -18,10 +14,53 @@ const MAJOR_CRICKET_KEYWORDS = [
   "t10", "abu dhabi t10", "zim afro t10", "us masters t10", "lanka t10", "european cricket"
 ];
 
-let matchesData = [];
+let liveMatchesData = [];
+let historyMatchesData = [];
 let standingsData = [];
+let historyOffset = 0;
+
 let activeFilter = "ALL";
 let searchQuery = "";
+let historySearchQuery = "";
+
+// Local cache helper (conserves your 100 hits/day quota)
+function getCached(key, maxAgeMs) {
+  try {
+    const raw = localStorage.getItem(`creaseline_${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Date.now() - parsed.ts > maxAgeMs) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function setCached(key, data) {
+  try {
+    localStorage.setItem(`creaseline_${key}`, JSON.stringify({ ts: Date.now(), data }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+async function fetchCricApi(endpoint, params = {}, cacheTtlMs = 0) {
+  const query = new URLSearchParams({ apikey: CRICKET_API_KEY, ...params }).toString();
+  const cacheKey = `${endpoint}_${query}`;
+
+  if (cacheTtlMs > 0) {
+    const cached = getCached(cacheKey, cacheTtlMs);
+    if (cached) return cached;
+  }
+
+  const res = await fetch(`${API_BASE}/${endpoint}?${query}`);
+  const json = await res.json();
+
+  if (json.status === "success" && cacheTtlMs > 0) {
+    setCached(cacheKey, json);
+  }
+  return json;
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -43,25 +82,600 @@ function isMajorMatch(matchObj) {
 function updateFeedBadge(isLiveApi, labelText) {
   const pill = document.getElementById("feed-status");
   if (!pill) return;
-  pill.textContent = labelText || (isLiveApi ? "● Live Cricket API" : "● Feed Offline");
+  pill.textContent = labelText || (isLiveApi ? "● Live Cricket API" : "● Feed Notice");
   pill.className = `status-pill ${isLiveApi ? "status-live" : "status-sim"}`;
 }
 
+// ==========================================
+// 1. LIVE & RECENT MATCHES (1 HIT / 5 MINS)
+// ==========================================
+function normalizeCricScore(m, idx) {
+  const ms = (m.ms || "").toLowerCase();
+  let statusLabel = "UPCOMING";
+  if (ms === "live") statusLabel = "LIVE";
+  else if (ms === "result") statusLabel = "RESULT";
+
+  const cleanName = (str) => String(str || "Team").replace(/\s*\[.*?\]\s*/g, "").trim();
+
+  return {
+    id: m.id || `match-${idx}`,
+    seriesId: m.series_id || null,
+    series: m.series || `${(m.matchType || "Cricket").toUpperCase()} Match`,
+    status: statusLabel,
+    format: (m.matchType || "T20").toUpperCase(),
+    date: m.dateTimeGMT ? m.dateTimeGMT.split("T")[0] : "",
+    teamA: {
+      name: cleanName(m.t1),
+      scoreText: m.t1s && m.t1s.trim() !== "" ? m.t1s : "Yet to bat"
+    },
+    teamB: {
+      name: cleanName(m.t2),
+      scoreText: m.t2s && m.t2s.trim() !== "" ? m.t2s : "Yet to bat"
+    },
+    summary: m.status || "Scheduled",
+    venue: m.venue || "International Venue"
+  };
+}
+
+async function loadLiveMatches(forceRefresh = false) {
+  try {
+    // Cache live feed for 3 minutes (180000ms) to protect your 100 hits/day quota
+    const payload = await fetchCricApi("cricScore", {}, forceRefresh ? 0 : 180000);
+
+    if (payload.status !== "success" || !Array.isArray(payload.data)) {
+      updateFeedBadge(false, `● API Notice: ${payload.reason || "Unable to load live feed"}`);
+      renderLiveMatches();
+      return;
+    }
+
+    const priority = { LIVE: 0, UPCOMING: 1, RESULT: 2 };
+
+    liveMatchesData = payload.data
+      .filter(isMajorMatch)
+      .map(normalizeCricScore)
+      .sort((a, b) => priority[a.status] - priority[b.status])
+      .slice(0, 24);
+
+    const liveCount = liveMatchesData.filter((m) => m.status === "LIVE").length;
+    updateFeedBadge(
+      true,
+      `● Live Cricket API (${liveCount} Live • ${liveMatchesData.length} Major Matches)`
+    );
+    renderLiveMatches();
+
+    // Load points table if a series_id exists (cached for 30 mins)
+    const withSeries = liveMatchesData.find((m) => m.seriesId);
+    if (withSeries) {
+      await loadRealPointsTable(withSeries.seriesId, withSeries.series);
+    } else {
+      renderStandings();
+    }
+  } catch (err) {
+    console.warn("Live feed error:", err);
+    updateFeedBadge(false, "● Network Error Loading Live API");
+  }
+}
+
+function renderLiveMatches() {
+  const grid = document.getElementById("matches-grid");
+  if (!grid) return;
+
+  const filtered = liveMatchesData.filter((m) => {
+    const matchesTab = activeFilter === "ALL" || m.status === activeFilter;
+    const haystack = `${m.series} ${m.teamA.name} ${m.teamB.name} ${m.venue} ${m.summary}`.toLowerCase();
+    const matchesSearch = !searchQuery || haystack.includes(searchQuery);
+    return matchesTab && matchesSearch;
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `<div class="empty-state">No international, league, or T10 matches found for this filter right now.</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map((m) => renderMatchCardHtml(m)).join("");
+}
+
+function renderMatchCardHtml(m) {
+  const badgeClass =
+    m.status === "LIVE" ? "badge-live" : m.status === "RESULT" ? "badge-result" : "badge-upcoming";
+
+  return `
+    <article class="match-card" onclick="openFullMatchAnalysis('${escapeHtml(m.id)}')">
+      <div>
+        <div class="match-top">
+          <span class="match-series">${escapeHtml(m.series)}</span>
+          <span class="match-badge ${badgeClass}">${escapeHtml(m.status)}</span>
+        </div>
+        <div class="team-row">
+          <span>${escapeHtml(m.teamA.name)}</span>
+          <span>${escapeHtml(m.teamA.scoreText)}</span>
+        </div>
+        <div class="team-row">
+          <span>${escapeHtml(m.teamB.name)}</span>
+          <span>${escapeHtml(m.teamB.scoreText)}</span>
+        </div>
+      </div>
+      <div>
+        <p class="match-summary">${escapeHtml(m.summary)}</p>
+        <div class="match-cta">View Full Scorecard &amp; Analysis →</div>
+      </div>
+    </article>
+  `;
+}
+
+// ==========================================
+// 2. OLD MATCHES HISTORY ARCHIVE
+// ==========================================
+function normalizeHistoryMatch(m, idx) {
+  const t1 = m.teamInfo?.[0] || { name: m.teams?.[0] || "Team A" };
+  const t2 = m.teamInfo?.[1] || { name: m.teams?.[1] || "Team B" };
+
+  const s1 = Array.isArray(m.score)
+    ? m.score.find((s) => s.inning && s.inning.toLowerCase().includes(t1.name.toLowerCase())) || m.score[0]
+    : null;
+  const s2 = Array.isArray(m.score)
+    ? m.score.find((s) => s.inning && s.inning.toLowerCase().includes(t2.name.toLowerCase())) || m.score[1]
+    : null;
+
+  let statusLabel = "UPCOMING";
+  if (m.matchEnded) statusLabel = "RESULT";
+  else if (m.matchStarted) statusLabel = "LIVE";
+
+  return {
+    id: m.id || `hist-${idx}`,
+    seriesId: m.series_id || null,
+    series: `${m.name || "Cricket Match"} ${m.date ? `• ${m.date}` : ""}`,
+    status: statusLabel,
+    format: (m.matchType || "T20").toUpperCase(),
+    teamA: {
+      name: t1.name,
+      scoreText: s1 ? `${s1.r}/${s1.w} (${s1.o})` : "—"
+    },
+    teamB: {
+      name: t2.name,
+      scoreText: s2 ? `${s2.r}/${s2.w} (${s2.o})` : "—"
+    },
+    summary: m.status || "Completed",
+    venue: m.venue || "International Venue"
+  };
+}
+
+async function loadMatchHistory(append = false) {
+  const grid = document.getElementById("history-grid");
+  const loadBtn = document.getElementById("load-history-btn");
+  const moreBtn = document.getElementById("more-history-btn");
+
+  if (!append) {
+    historyOffset = 0;
+    historyMatchesData = [];
+    if (grid) grid.innerHTML = `<div class="empty-state">Loading match archive...</div>`;
+  }
+
+  try {
+    // Cache each archive page for 30 minutes
+    const payload = await fetchCricApi("matches", { offset: String(historyOffset) }, 1800000);
+
+    if (payload.status !== "success" || !Array.isArray(payload.data)) {
+      if (grid) {
+        grid.innerHTML = `<div class="empty-state">API Notice: ${escapeHtml(payload.reason || "Unable to load match history")}</div>`;
+      }
+      return;
+    }
+
+    const majorArchive = payload.data.filter(isMajorMatch).map(normalizeHistoryMatch);
+    historyMatchesData = [...historyMatchesData, ...majorArchive];
+    historyOffset += 25;
+
+    if (loadBtn) loadBtn.textContent = "Refresh Archive";
+    if (moreBtn) moreBtn.style.display = "inline-flex";
+
+    renderHistoryMatches();
+  } catch (err) {
+    console.warn("History fetch error:", err);
+    if (grid) grid.innerHTML = `<div class="empty-state">Error loading match history.</div>`;
+  }
+}
+
+function renderHistoryMatches() {
+  const grid = document.getElementById("history-grid");
+  if (!grid) return;
+
+  const filtered = historyMatchesData.filter((m) => {
+    if (!historySearchQuery) return true;
+    const haystack = `${m.series} ${m.teamA.name} ${m.teamB.name} ${m.venue} ${m.summary}`.toLowerCase();
+    return haystack.includes(historySearchQuery);
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `<div class="empty-state">No archived major matches found on this page. Click <strong>Load Older Matches (+25)</strong> to search further back.</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map((m) => renderMatchCardHtml(m)).join("");
+}
+
+// ==========================================
+// 3. COMPLETE MATCH ANALYSIS & SCORECARD MODAL
+// ==========================================
+async function openFullMatchAnalysis(matchId) {
+  const modal = document.getElementById("match-modal");
+  const modalBody = document.getElementById("modal-body");
+  if (!modal || !modalBody) return;
+
+  modal.style.display = "flex";
+  modalBody.innerHTML = `<p style="padding:20px;text-align:center;color:#5b6863;">Loading full match scorecard &amp; analysis...</p>`;
+
+  try {
+    // Cache scorecards for 10 minutes (live) / completed scorecards stay cached
+    const payload = await fetchCricApi("match_scorecard", { id: matchId }, 600000);
+
+    if (payload.status !== "success" || !payload.data) {
+      // Fallback to basic card info if scorecard isn't published yet (e.g. upcoming match)
+      const basic = [...liveMatchesData, ...historyMatchesData].find((m) => m.id === matchId);
+      modalBody.innerHTML = `
+        <h3 id="modal-title" style="margin:0 0 6px;">${escapeHtml(basic?.teamA.name || "Match")} vs ${escapeHtml(basic?.teamB.name || "Details")}</h3>
+        <p style="margin:0 0 10px;color:#5b6863;font-size:14px;">${escapeHtml(basic?.series || "")} • ${escapeHtml(basic?.venue || "")}</p>
+        <p style="margin:0 0 14px;font-weight:700;color:#176b4b;">${escapeHtml(basic?.summary || payload.reason || "Detailed scorecard not yet available for this fixture.")}</p>
+      `;
+      return;
+    }
+
+    const m = payload.data;
+    const scorecards = Array.isArray(m.scorecard) ? m.scorecard : [];
+
+    // Compute match analysis metrics (Run Rate, Boundaries, Top Performers)
+    let totalFours = 0;
+    let totalSixes = 0;
+    let topBatter = { name: "—", runs: -1, balls: 0 };
+    let topBowler = { name: "—", wickets: -1, runs: 999, overs: "0" };
+
+    scorecards.forEach((inn) => {
+      (inn.batting || []).forEach((b) => {
+        const r = Number(b.r) || 0;
+        const f = Number(b["4s"]) || 0;
+        const s = Number(b["6s"]) || 0;
+        totalFours += f;
+        totalSixes += s;
+        if (r > topBatter.runs) {
+          topBatter = { name: b.batsman?.name || "Batter", runs: r, balls: b.b || 0 };
+        }
+      });
+
+      (inn.bowling || []).forEach((bw) => {
+        const w = Number(bw.w) || 0;
+        const r = Number(bw.r) || 0;
+        if (w > topBowler.wickets || (w === topBowler.wickets && r < topBowler.runs)) {
+          topBowler = { name: bw.bowler?.name || "Bowler", wickets: w, runs: r, overs: bw.o || "0" };
+        }
+      });
+    });
+
+    const inningsHtml =
+      scorecards.length === 0
+        ? `<p style="color:#5b6863;">Ball-by-ball innings scorecard has not started yet.</p>`
+        : scorecards
+            .map((inn) => {
+              const battingRows = (inn.batting || [])
+                .map(
+                  (b) => `
+                  <tr>
+                    <td>
+                      <strong>${escapeHtml(b.batsman?.name || "Batter")}</strong>
+                      <span class="dismissal-text">${escapeHtml(b["dismissal-text"] || "not out")}</span>
+                    </td>
+                    <td><strong>${escapeHtml(b.r ?? 0)}</strong></td>
+                    <td>${escapeHtml(b.b ?? 0)}</td>
+                    <td>${escapeHtml(b["4s"] ?? 0)}</td>
+                    <td>${escapeHtml(b["6s"] ?? 0)}</td>
+                    <td>${escapeHtml(b.sr ?? "0.0")}</td>
+                  </tr>
+                `
+                )
+                .join("");
+
+              const bowlingRows = (inn.bowling || [])
+                .map(
+                  (bw) => `
+                  <tr>
+                    <td><strong>${escapeHtml(bw.bowler?.name || "Bowler")}</strong></td>
+                    <td>${escapeHtml(bw.o ?? 0)}</td>
+                    <td>${escapeHtml(bw.m ?? 0)}</td>
+                    <td>${escapeHtml(bw.r ?? 0)}</td>
+                    <td><strong>${escapeHtml(bw.w ?? 0)}</strong></td>
+                    <td>${escapeHtml(bw.eco ?? "0.0")}</td>
+                  </tr>
+                `
+                )
+                .join("");
+
+              return `
+                <div class="inning-block">
+                  <div class="inning-title">${escapeHtml(inn.inning || "Innings Scorecard")}</div>
+                  <div class="table-wrap">
+                    <table class="scorecard-table">
+                      <thead>
+                        <tr>
+                          <th>Batter</th>
+                          <th>R</th>
+                          <th>B</th>
+                          <th>4s</th>
+                          <th>6s</th>
+                          <th>SR</th>
+                        </tr>
+                      </thead>
+                      <tbody>${battingRows || `<tr><td colspan="6">No batting data</td></tr>`}</tbody>
+                    </table>
+                  </div>
+                  <div class="table-wrap">
+                    <table class="scorecard-table">
+                      <thead>
+                        <tr>
+                          <th>Bowler</th>
+                          <th>O</th>
+                          <th>M</th>
+                          <th>R</th>
+                          <th>W</th>
+                          <th>Econ</th>
+                        </tr>
+                      </thead>
+                      <tbody>${bowlingRows || `<tr><td colspan="6">No bowling data</td></tr>`}</tbody>
+                    </table>
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
+
+    modalBody.innerHTML = `
+      <h3 id="modal-title" style="margin:0 0 6px;">${escapeHtml(m.name || "Match Scorecard")}</h3>
+      <p style="margin:0 0 8px;color:#5b6863;font-size:13px;">
+        ${escapeHtml((m.matchType || "").toUpperCase())} • ${escapeHtml(m.venue || "Venue TBA")} • ${escapeHtml(m.date || "")}
+      </p>
+      <p style="margin:0 0 14px;font-weight:700;color:#176b4b;font-size:15px;">${escapeHtml(m.status || "")}</p>
+
+      <div class="analysis-grid">
+        <div class="meta-box">
+          <span class="meta-label">Toss</span>
+          <span class="meta-value">${escapeHtml(
+            m.tossWinner ? `${m.tossWinner} (${m.tossChoice || "elected"})` : "Not recorded"
+          )}</span>
+        </div>
+        <div class="meta-box">
+          <span class="meta-label">Top Batter</span>
+          <span class="meta-value">${
+            topBatter.runs >= 0 ? `${escapeHtml(topBatter.name)} (${topBatter.runs} off ${topBatter.balls})` : "—"
+          }</span>
+        </div>
+        <div class="meta-box">
+          <span class="meta-label">Top Bowler</span>
+          <span class="meta-value">${
+            topBowler.wickets >= 0 ? `${escapeHtml(topBowler.name)} (${topBowler.wickets}/${topBowler.runs})` : "—"
+          }</span>
+        </div>
+        <div class="meta-box">
+          <span class="meta-label">Match Boundaries</span>
+          <span class="meta-value">${totalFours} Fours • ${totalSixes} Sixes</span>
+        </div>
+      </div>
+
+      ${inningsHtml}
+    `;
+  } catch (err) {
+    console.warn("Scorecard load error:", err);
+    modalBody.innerHTML = `<p style="color:#d93025;">Error loading full scorecard. Please try again.</p>`;
+  }
+}
+
+function closeMatchModal() {
+  const modal = document.getElementById("match-modal");
+  if (modal) modal.style.display = "none";
+}
+
+// ==========================================
+// 4. PLAYER CAREER STATS SEARCH & PROFILE
+// ==========================================
+async function searchPlayers(query) {
+  const listEl = document.getElementById("player-results-list");
+  const profileBox = document.getElementById("player-profile-box");
+  if (!listEl || !profileBox) return;
+
+  listEl.innerHTML = `<span style="font-size:13px;color:#5b6863;">Searching players...</span>`;
+
+  try {
+    const payload = await fetchCricApi("players", { search: query, offset: "0" }, 3600000);
+
+    if (payload.status !== "success" || !Array.isArray(payload.data) || payload.data.length === 0) {
+      listEl.innerHTML = "";
+      profileBox.innerHTML = `<div class="empty-state">No players found matching "${escapeHtml(query)}".</div>`;
+      return;
+    }
+
+    const players = payload.data.slice(0, 8);
+    listEl.innerHTML = players
+      .map(
+        (p, idx) => `
+        <button
+          type="button"
+          class="player-chip ${idx === 0 ? "active" : ""}"
+          onclick="loadPlayerCareerStats('${escapeHtml(p.id)}', this)"
+        >
+          ${escapeHtml(p.name)} (${escapeHtml(p.country || "Intl")})
+        </button>
+      `
+      )
+      .join("");
+
+    // Automatically open the top matching player's career stats
+    await loadPlayerCareerStats(players[0].id);
+  } catch (err) {
+    console.warn("Player search error:", err);
+    listEl.innerHTML = "";
+    profileBox.innerHTML = `<div class="empty-state">Error searching player database.</div>`;
+  }
+}
+
+async function loadPlayerCareerStats(playerId, chipBtn = null) {
+  if (chipBtn) {
+    document.querySelectorAll(".player-chip").forEach((c) => c.classList.remove("active"));
+    chipBtn.classList.add("active");
+  }
+
+  const profileBox = document.getElementById("player-profile-box");
+  if (!profileBox) return;
+
+  profileBox.innerHTML = `<div class="empty-state">Loading career batting &amp; bowling statistics...</div>`;
+
+  try {
+    // Cache player profile for 1 hour
+    const payload = await fetchCricApi("players_info", { id: playerId }, 3600000);
+
+    if (payload.status !== "success" || !payload.data) {
+      profileBox.innerHTML = `<div class="empty-state">Unable to load stats for this player.</div>`;
+      return;
+    }
+
+    const p = payload.data;
+    const stats = Array.isArray(p.stats) ? p.stats : [];
+
+    // Group CricketData stats by matchtype (test, odi, t20i, ipl) and fn (batting / bowling)
+    const formats = ["test", "odi", "t20i", "ipl"];
+    const getStat = (fn, matchtype, statName) => {
+      const found = stats.find(
+        (s) =>
+          (s.fn || "").toLowerCase() === fn &&
+          (s.matchtype || "").toLowerCase() === matchtype &&
+          (s.stat || "").toLowerCase() === statName.toLowerCase()
+      );
+      return found ? found.value : "—";
+    };
+
+    const battingRows = formats
+      .map(
+        (fmt) => `
+        <tr>
+          <td><strong>${fmt.toUpperCase()}</strong></td>
+          <td>${escapeHtml(getStat("batting", fmt, "m"))}</td>
+          <td>${escapeHtml(getStat("batting", fmt, "inn"))}</td>
+          <td><strong>${escapeHtml(getStat("batting", fmt, "runs"))}</strong></td>
+          <td>${escapeHtml(getStat("batting", fmt, "hs"))}</td>
+          <td>${escapeHtml(getStat("batting", fmt, "avg"))}</td>
+          <td>${escapeHtml(getStat("batting", fmt, "sr"))}</td>
+          <td>${escapeHtml(getStat("batting", fmt, "100"))}</td>
+          <td>${escapeHtml(getStat("batting", fmt, "50"))}</td>
+        </tr>
+      `
+      )
+      .join("");
+
+    const bowlingRows = formats
+      .map(
+        (fmt) => `
+        <tr>
+          <td><strong>${fmt.toUpperCase()}</strong></td>
+          <td>${escapeHtml(getStat("bowling", fmt, "m"))}</td>
+          <td>${escapeHtml(getStat("bowling", fmt, "inn"))}</td>
+          <td>${escapeHtml(getStat("bowling", fmt, "b"))}</td>
+          <td>${escapeHtml(getStat("bowling", fmt, "runs"))}</td>
+          <td><strong>${escapeHtml(getStat("bowling", fmt, "wkts"))}</strong></td>
+          <td>${escapeHtml(getStat("bowling", fmt, "bbi"))}</td>
+          <td>${escapeHtml(getStat("bowling", fmt, "avg"))}</td>
+          <td>${escapeHtml(getStat("bowling", fmt, "econ"))}</td>
+        </tr>
+      `
+      )
+      .join("");
+
+    profileBox.innerHTML = `
+      <div class="player-profile-card">
+        <div class="player-header">
+          <div>
+            <h3 style="margin:0 0 4px;font-size:22px;">${escapeHtml(p.name || "Player")}</h3>
+            <span style="color:#176b4b;font-weight:700;font-size:14px;">${escapeHtml(p.country || "International")}</span>
+          </div>
+          <span class="status-pill status-live">${escapeHtml(p.role || "Cricketer")}</span>
+        </div>
+
+        <div class="player-meta-grid">
+          <div class="meta-box">
+            <span class="meta-label">Batting Style</span>
+            <span class="meta-value">${escapeHtml(p.battingStyle || "—")}</span>
+          </div>
+          <div class="meta-box">
+            <span class="meta-label">Bowling Style</span>
+            <span class="meta-value">${escapeHtml(p.bowlingStyle || "—")}</span>
+          </div>
+          <div class="meta-box">
+            <span class="meta-label">Date of Birth</span>
+            <span class="meta-value">${escapeHtml(p.dateOfBirth ? p.dateOfBirth.split("T")[0] : "—")}</span>
+          </div>
+          <div class="meta-box">
+            <span class="meta-label">Birthplace</span>
+            <span class="meta-value">${escapeHtml(p.placeOfBirth || "—")}</span>
+          </div>
+        </div>
+
+        <h4 style="margin:0 0 8px;">Career Batting Summary</h4>
+        <div class="table-wrap">
+          <table class="scorecard-table">
+            <thead>
+              <tr>
+                <th>Format</th>
+                <th>Mat</th>
+                <th>Inn</th>
+                <th>Runs</th>
+                <th>HS</th>
+                <th>Avg</th>
+                <th>SR</th>
+                <th>100s</th>
+                <th>50s</th>
+              </tr>
+            </thead>
+            <tbody>${battingRows}</tbody>
+          </table>
+        </div>
+
+        <h4 style="margin:14px 0 8px;">Career Bowling Summary</h4>
+        <div class="table-wrap">
+          <table class="scorecard-table">
+            <thead>
+              <tr>
+                <th>Format</th>
+                <th>Mat</th>
+                <th>Inn</th>
+                <th>Balls</th>
+                <th>Runs</th>
+                <th>Wkts</th>
+                <th>BBI</th>
+                <th>Avg</th>
+                <th>Econ</th>
+              </tr>
+            </thead>
+            <tbody>${bowlingRows}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } catch (err) {
+    console.warn("Player info error:", err);
+    profileBox.innerHTML = `<div class="empty-state">Error loading player career details.</div>`;
+  }
+}
+
+// ==========================================
+// 5. SERIES POINTS TABLE
+// ==========================================
 async function loadRealPointsTable(seriesId, seriesName) {
   const heading = document.querySelector("#standings h2");
   const subtitle = document.querySelector("#standings .section-subtitle");
 
   if (!seriesId) {
     standingsData = [];
-    if (heading) heading.textContent = "Series Points Table";
-    if (subtitle) subtitle.textContent = "No active tournament standings available right now.";
     renderStandings();
     return;
   }
 
   try {
-    const res = await fetch(`${SERIES_POINTS_API_BASE}&id=${encodeURIComponent(seriesId)}`);
-    const json = await res.json();
+    const json = await fetchCricApi("series_points", { id: seriesId }, 1800000);
 
     if (json.status === "success" && Array.isArray(json.data) && json.data.length > 0) {
       standingsData = json.data.map((team, index) => ({
@@ -78,8 +692,6 @@ async function loadRealPointsTable(seriesId, seriesName) {
       if (subtitle) subtitle.textContent = "Live official standings from CricketData.org";
     } else {
       standingsData = [];
-      if (heading) heading.textContent = "Series Points Table";
-      if (subtitle) subtitle.textContent = "Points table not published for current bilateral matches.";
     }
   } catch (err) {
     console.warn("Points table fetch failed:", err);
@@ -87,179 +699,6 @@ async function loadRealPointsTable(seriesId, seriesName) {
   }
 
   renderStandings();
-}
-
-function normalizeCurrentMatch(m, idx) {
-  const t1 = m.teamInfo?.[0] || { name: m.teams?.[0] || "Team A", shortname: "T1" };
-  const t2 = m.teamInfo?.[1] || { name: m.teams?.[1] || "Team B", shortname: "T2" };
-
-  const s1 = Array.isArray(m.score)
-    ? m.score.find((s) => s.inning && s.inning.toLowerCase().includes(t1.name.toLowerCase())) || m.score[0]
-    : null;
-  const s2 = Array.isArray(m.score)
-    ? m.score.find((s) => s.inning && s.inning.toLowerCase().includes(t2.name.toLowerCase())) || m.score[1]
-    : null;
-
-  let statusLabel = "UPCOMING";
-  if (m.matchEnded) statusLabel = "RESULT";
-  else if (m.matchStarted) statusLabel = "LIVE";
-
-  return {
-    id: m.id || `api-match-${idx}`,
-    seriesId: m.series_id || null,
-    series: m.name || m.matchType?.toUpperCase() || "International Cricket",
-    status: statusLabel,
-    format: (m.matchType || "T20").toUpperCase(),
-    teamA: {
-      name: t1.name,
-      scoreText: s1 ? `${s1.r}/${s1.w} (${s1.o})` : "Yet to bat"
-    },
-    teamB: {
-      name: t2.name,
-      scoreText: s2 ? `${s2.r}/${s2.w} (${s2.o})` : "Yet to bat"
-    },
-    summary: m.status || "Scheduled",
-    venue: m.venue || "International Venue",
-    commentary: [
-      `Status: ${m.status || "Updates active"}`,
-      `Format: ${(m.matchType || "Cricket").toUpperCase()} • Venue: ${m.venue || "TBA"}`
-    ]
-  };
-}
-
-function normalizeCricScoreMatch(m, idx) {
-  const ms = (m.ms || "").toLowerCase();
-  let statusLabel = "UPCOMING";
-  if (ms === "live") statusLabel = "LIVE";
-  else if (ms === "result") statusLabel = "RESULT";
-
-  const cleanName = (str) => String(str || "Team").replace(/\s*\[.*?\]\s*/g, "").trim();
-
-  return {
-    id: m.id || `cricscore-${idx}`,
-    seriesId: null,
-    series: m.series || `${(m.matchType || "Cricket").toUpperCase()} Match`,
-    status: statusLabel,
-    format: (m.matchType || "T20").toUpperCase(),
-    teamA: {
-      name: cleanName(m.t1),
-      scoreText: m.t1s && m.t1s.trim() !== "" ? m.t1s : "Yet to bat"
-    },
-    teamB: {
-      name: cleanName(m.t2),
-      scoreText: m.t2s && m.t2s.trim() !== "" ? m.t2s : "Yet to bat"
-    },
-    summary: m.status || "Scheduled",
-    venue: m.dateTimeGMT ? `GMT: ${m.dateTimeGMT.replace("T", " ")}` : "International Venue",
-    commentary: [
-      `Status: ${m.status || "Updates active"}`,
-      `Series: ${m.series || "International Cricket"} • Format: ${(m.matchType || "Cricket").toUpperCase()}`
-    ]
-  };
-}
-
-async function loadLiveMatches() {
-  try {
-    const [res1, res2, resScore] = await Promise.all([
-      fetch(MATCHES_PAGE_1).then((r) => r.json()).catch(() => ({ status: "fail", data: [] })),
-      fetch(MATCHES_PAGE_2).then((r) => r.json()).catch(() => ({ status: "fail", data: [] })),
-      fetch(CRIC_SCORE_URL).then((r) => r.json()).catch(() => ({ status: "fail", data: [] }))
-    ]);
-
-    const combinedMap = new Map();
-
-    // 1. Add detailed currentMatches (pages 1 & 2)
-    const rawCurrent = [
-      ...(Array.isArray(res1.data) ? res1.data : []),
-      ...(Array.isArray(res2.data) ? res2.data : [])
-    ];
-
-    rawCurrent.filter(isMajorMatch).forEach((m, idx) => {
-      const normalized = normalizeCurrentMatch(m, idx);
-      combinedMap.set(normalized.id, normalized);
-    });
-
-    // 2. Merge cricScore matches (catches live matches beyond offset 50)
-    if (Array.isArray(resScore.data)) {
-      resScore.data.filter(isMajorMatch).forEach((m, idx) => {
-        if (!combinedMap.has(m.id)) {
-          combinedMap.set(m.id, normalizeCricScoreMatch(m, idx));
-        }
-      });
-    }
-
-    const priority = { LIVE: 0, UPCOMING: 1, RESULT: 2 };
-    matchesData = Array.from(combinedMap.values())
-      .sort((a, b) => priority[a.status] - priority[b.status])
-      .slice(0, 24);
-
-    if (matchesData.length === 0) {
-      const apiReason = res1.reason || resScore.reason || "No active major matches returned";
-      updateFeedBadge(false, `● API Notice: ${apiReason}`);
-      renderMatches();
-      return;
-    }
-
-    const liveCount = matchesData.filter((m) => m.status === "LIVE").length;
-    updateFeedBadge(
-      true,
-      `● Live Cricket API (${liveCount} Live • ${matchesData.length} Total Matches)`
-    );
-    renderMatches();
-
-    // Load real points table for the first match that has a seriesId
-    const matchWithSeries = matchesData.find((m) => m.seriesId);
-    if (matchWithSeries) {
-      await loadRealPointsTable(matchWithSeries.seriesId, matchWithSeries.series.split(",")[0]);
-    } else {
-      await loadRealPointsTable(null, "");
-    }
-  } catch (err) {
-    console.warn("Live API fetch error:", err);
-    updateFeedBadge(false, "● Network Error Loading Live API");
-  }
-}
-
-function renderMatches() {
-  const grid = document.getElementById("matches-grid");
-  if (!grid) return;
-
-  const filtered = matchesData.filter((m) => {
-    const matchesTab = activeFilter === "ALL" || m.status === activeFilter;
-    const haystack = `${m.series} ${m.teamA.name} ${m.teamB.name} ${m.venue} ${m.summary}`.toLowerCase();
-    const matchesSearch = !searchQuery || haystack.includes(searchQuery);
-    return matchesTab && matchesSearch;
-  });
-
-  if (filtered.length === 0) {
-    grid.innerHTML = `<div class="empty-state">No international, major league, or T10 matches found for this filter right now.</div>`;
-    return;
-  }
-
-  grid.innerHTML = filtered
-    .map((m) => {
-      const badgeClass =
-        m.status === "LIVE" ? "badge-live" : m.status === "RESULT" ? "badge-result" : "badge-upcoming";
-
-      return `
-        <article class="match-card" onclick="openMatchModal('${escapeHtml(m.id)}')">
-          <div class="match-top">
-            <span class="match-series">${escapeHtml(m.series)}</span>
-            <span class="match-badge ${badgeClass}">${escapeHtml(m.status)}</span>
-          </div>
-          <div class="team-row">
-            <span>${escapeHtml(m.teamA.name)}</span>
-            <span>${escapeHtml(m.teamA.scoreText)}</span>
-          </div>
-          <div class="team-row">
-            <span>${escapeHtml(m.teamB.name)}</span>
-            <span>${escapeHtml(m.teamB.scoreText)}</span>
-          </div>
-          <p class="match-summary">${escapeHtml(m.summary)}</p>
-        </article>
-      `;
-    })
-    .join("");
 }
 
 function renderStandings() {
@@ -294,56 +733,50 @@ function renderStandings() {
     .join("");
 }
 
-function openMatchModal(matchId) {
-  const match = matchesData.find((m) => m.id === matchId);
-  if (!match) return;
-
-  const modal = document.getElementById("match-modal");
-  const modalBody = document.getElementById("modal-body");
-  if (!modal || !modalBody) return;
-
-  modalBody.innerHTML = `
-    <h3 id="modal-title" style="margin:0 0 6px;">${escapeHtml(match.teamA.name)} vs ${escapeHtml(match.teamB.name)}</h3>
-    <p style="margin:0 0 10px;color:#5b6863;font-size:14px;">${escapeHtml(match.series)} • ${escapeHtml(match.venue)}</p>
-    <p style="margin:0 0 14px;font-weight:700;color:#176b4b;">${escapeHtml(match.summary)}</p>
-    <hr style="border:none;border-top:1px solid #e2e8e5;margin:12px 0;" />
-    <h4 style="margin:0 0 8px;">Match Details</h4>
-    <ul style="margin:0;padding-left:18px;line-height:1.6;">
-      ${match.commentary.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}
-    </ul>
-  `;
-  modal.style.display = "flex";
-}
-
-function closeMatchModal() {
-  const modal = document.getElementById("match-modal");
-  if (modal) modal.style.display = "none";
-}
-
+// ==========================================
+// INITIALIZATION & EVENT LISTENERS
+// ==========================================
 document.addEventListener("DOMContentLoaded", () => {
-  loadLiveMatches();
+  loadLiveMatches(false);
+
+  document.getElementById("refresh-live-btn")?.addEventListener("click", () => {
+    loadLiveMatches(true);
+  });
 
   document.querySelectorAll("[data-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("[data-filter]").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       activeFilter = btn.getAttribute("data-filter") || "ALL";
-      renderMatches();
+      renderLiveMatches();
     });
   });
 
-  const searchInput = document.getElementById("search-input");
-  if (searchInput) {
-    searchInput.addEventListener("input", (e) => {
-      searchQuery = e.target.value.trim().toLowerCase();
-      renderMatches();
-    });
-  }
+  document.getElementById("search-input")?.addEventListener("input", (e) => {
+    searchQuery = e.target.value.trim().toLowerCase();
+    renderLiveMatches();
+  });
+
+  document.getElementById("load-history-btn")?.addEventListener("click", () => {
+    loadMatchHistory(false);
+  });
+
+  document.getElementById("more-history-btn")?.addEventListener("click", () => {
+    loadMatchHistory(true);
+  });
+
+  document.getElementById("history-search-input")?.addEventListener("input", (e) => {
+    historySearchQuery = e.target.value.trim().toLowerCase();
+    renderHistoryMatches();
+  });
+
+  document.getElementById("player-search-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = document.getElementById("player-search-input")?.value.trim();
+    if (q) searchPlayers(q);
+  });
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeMatchModal();
   });
-
-  // Refresh every 3 minutes to conserve your free 100 hits/day API quota
-  setInterval(loadLiveMatches, 180000);
 });

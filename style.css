@@ -220,7 +220,8 @@ input {
   gap: 6px;
 }
 
-.filter-btn {
+.filter-btn,
+.hfilter-btn {
   padding: 7px 14px;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -232,10 +233,27 @@ input {
 }
 
 .filter-btn.active,
-.filter-btn:hover {
+.filter-btn:hover,
+.hfilter-btn.active,
+.hfilter-btn:hover {
   background: var(--green);
   border-color: var(--green);
   color: #ffffff;
+}
+
+.history-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.history-meta {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .search-input {
@@ -348,7 +366,40 @@ input {
   color: var(--muted);
 }
 
-/* Player Career Stats */
+/* Quick Search & Player Career Stats */
+.quick-players {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.quick-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.quick-pill {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.quick-pill:hover {
+  border-color: var(--green);
+  color: var(--green-dark);
+  background: var(--green-soft);
+}
+
 .player-chips {
   display: flex;
   flex-wrap: wrap;
@@ -357,6 +408,9 @@ input {
 }
 
 .player-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -384,12 +438,42 @@ input {
 .player-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   flex-wrap: wrap;
   gap: 16px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 18px;
+}
+
+.player-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.player-photo-wrap {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid var(--green-soft);
+  background: var(--green);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.player-photo-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  display: block;
 }
 
 .player-meta-grid {
@@ -468,7 +552,7 @@ input {
   white-space: normal;
 }
 
-/* Modal & Tabs */
+/* Modal */
 .modal-backdrop {
   display: none;
   position: fixed;
@@ -510,31 +594,6 @@ input {
 
 .modal-close:hover {
   color: var(--ink);
-}
-
-.modal-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 14px 0 18px;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 10px;
-}
-
-.modal-tab-btn {
-  padding: 6px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--paper);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.modal-tab-btn.active {
-  background: var(--green);
-  border-color: var(--green);
-  color: #ffffff;
 }
 
 .analysis-grid {

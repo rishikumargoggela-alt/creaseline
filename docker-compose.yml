@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: creaseline
+      POSTGRES_USER: creaseline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme_in_production}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U creaseline"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://creaseline:${POSTGRES_PASSWORD:-changeme_in_production}@postgres:5432/creaseline
+      OPENCRICKET_API_KEY: ${OPENCRICKET_API_KEY:-}
+      OPENCRICKET_PLAN: ${OPENCRICKET_PLAN:-starter}
+      OPENCRICKET_REQUESTS_PER_MINUTE: ${OPENCRICKET_REQUESTS_PER_MINUTE:-10}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://surajkankanti0112-web.github.io}
+    ports:
+      - "8000:8000"
+
+volumes:
+  postgres_data:

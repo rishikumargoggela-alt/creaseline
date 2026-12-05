@@ -1,0 +1,49 @@
+{
+  "sport": "cricket",
+  "count": 3,
+  "updated": "2026-12-05T07:53:20.010339+00:00",
+  "matches": [
+    {
+      "home": "Kuwait",
+      "away": "Canada",
+      "home_score": "-",
+      "away_score": "-",
+      "status": "live",
+      "status_text": "1st innings (home)",
+      "time": "2026-12-05T03:15:00+00:00",
+      "competition": "ICC World Cup Qualifiers",
+      "url": "/cricket/match/canada-vs-kuwait/",
+      "home_slug": "kuwait",
+      "away_slug": "canada",
+      "competition_slug": "icc-world-cup-qualifiers"
+    },
+    {
+      "home": "Pakistan U19",
+      "away": "England U19",
+      "home_score": null,
+      "away_score": null,
+      "status": "upcoming",
+      "status_text": "Scheduled",
+      "time": "2026-12-06T04:30:00+00:00",
+      "competition": "U19 Tri-Series",
+      "url": "/cricket/match/pakistan-u19-vs-england-u19/",
+      "home_slug": "pakistan-u19",
+      "away_slug": "england-u19",
+      "competition_slug": "u19-tri-series"
+    },
+    {
+      "home": "United Arab Emirates",
+      "away": "Jersey",
+      "home_score": "-",
+      "away_score": "-",
+      "status": "finished",
+      "status_text": "Finished",
+      "time": "2026-12-05T03:15:00+00:00",
+      "competition": "ICC World Cup Qualifiers",
+      "url": "/cricket/match/jersey-vs-united-arab-emirates/",
+      "home_slug": "united-arab-emirates",
+      "away_slug": "jersey",
+      "competition_slug": "icc-world-cup-qualifiers"
+    }
+  ]
+}

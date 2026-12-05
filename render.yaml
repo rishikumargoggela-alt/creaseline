@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: creaseline-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free # Free tier (note: sleeps after 15m inactivity, pausing background workers until next request)
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: creaseline-db
+          property: connectionString
+      - key: SPORTSCORE_ENABLED
+        value: "true"
+      - key: OPENCRICKET_API_KEY
+        sync: false
+      - key: OPENCRICKET_PLAN
+        value: starter
+      - key: CORS_ORIGINS
+        value: https://rishikumargoggela-alt.github.io
+
+databases:
+  - name: creaseline-db
+    plan: free # Free PostgreSQL (90-day expiry on Render free tier; or use external free Neon/Supabase Postgres)

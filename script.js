@@ -12,6 +12,7 @@ const SAMPLE_MATCHES = [
     venue: "Narendra Modi Stadium, Ahmedabad",
     date: "17 July, 2021",
     status: "LIVE",
+    format: "T20",
     teamA: { code: "IND", name: "India", score: "108/2", overs: "13.1" },
     teamB: { code: "AFG", name: "Afghanistan", score: "160/7", overs: "20" },
     targetLine: "IND need 53 runs from 41 balls",
@@ -63,6 +64,7 @@ const SAMPLE_MATCHES = [
     venue: "Melbourne Cricket Ground, Melbourne",
     date: "05 Dec, 2026",
     status: "RESULT",
+    format: "T20",
     teamA: { code: "AUS", name: "Australia", score: "188/5", overs: "20" },
     teamB: { code: "ENG", name: "England", score: "174/8", overs: "20" },
     targetLine: "Australia won by 14 runs",
@@ -104,9 +106,48 @@ const SAMPLE_MATCHES = [
   }
 ];
 
+const SAMPLE_PLAYERS = [
+  {
+    name: "Virat Kohli",
+    country: "India",
+    role: "Top-Order Batter",
+    odi: { mat: 295, runs: "13,906", hs: "183", avg: "58.18", sr: "93.54" },
+    t20i: { mat: 125, runs: "4,188", hs: "122*", avg: "48.69", sr: "137.04" },
+    ipl: { mat: 252, runs: "8,004", hs: "113*", avg: "38.66", sr: "131.97" }
+  },
+  {
+    name: "Rohit Sharma",
+    country: "India",
+    role: "Opening Batter",
+    odi: { mat: 265, runs: "10,866", hs: "264", avg: "49.16", sr: "91.97" },
+    t20i: { mat: 159, runs: "4,231", hs: "121*", avg: "31.34", sr: "140.89" },
+    ipl: { mat: 257, runs: "6,628", hs: "109*", avg: "29.58", sr: "131.14" }
+  },
+  {
+    name: "Jasprit Bumrah",
+    country: "India",
+    role: "Right-Arm Fast Bowler",
+    odi: { mat: 89, runs: "149 Wkts", hs: "6/19", avg: "23.55", sr: "4.59 Econ" },
+    t20i: { mat: 70, runs: "89 Wkts", hs: "3/7", avg: "17.74", sr: "6.27 Econ" },
+    ipl: { mat: 133, runs: "165 Wkts", hs: "5/10", avg: "22.51", sr: "7.30 Econ" }
+  },
+  {
+    name: "Rashid Khan",
+    country: "Afghanistan",
+    role: "Leg-Spin All-Rounder",
+    odi: { mat: 109, runs: "194 Wkts", hs: "7/18", avg: "19.86", sr: "4.24 Econ" },
+    t20i: { mat: 93, runs: "152 Wkts", hs: "5/3", avg: "13.80", sr: "6.07 Econ" },
+    ipl: { mat: 121, runs: "139 Wkts", hs: "4/24", avg: "21.37", sr: "6.72 Econ" }
+  }
+];
+
 let selectedMatchId = SAMPLE_MATCHES[0].id;
+let selectedPlayerName = SAMPLE_PLAYERS[0].name;
 let chartMode = "worm";
 let fullScorecardExpanded = true;
+let activeMatchFilter = "ALL";
+let activeHistoryFilter = "ALL";
+let searchTerm = "";
 
 function escapeHtml(val) {
   return String(val ?? "")
@@ -142,11 +183,42 @@ function getActiveMatch() {
   return SAMPLE_MATCHES.find((m) => m.id === selectedMatchId) || SAMPLE_MATCHES[0];
 }
 
+function matchesSearchQuery(match, query) {
+  if (!query) return true;
+  const batterNames = (match.batters || []).map((b) => b.name).join(" ");
+  const bowlerNames = (match.bowlers || []).map((bw) => bw.name).join(" ");
+  const haystack = [
+    match.series,
+    match.venue,
+    match.status,
+    match.format,
+    match.teamA?.code,
+    match.teamA?.name,
+    match.teamB?.code,
+    match.teamB?.name,
+    match.targetLine,
+    batterNames,
+    bowlerNames
+  ]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(query);
+}
+
 function renderMatchSelector() {
   const bar = document.getElementById("match-selector-bar");
   if (!bar) return;
-  bar.innerHTML = SAMPLE_MATCHES.map(
-    (m) => `
+
+  const filtered = SAMPLE_MATCHES.filter((m) => matchesSearchQuery(m, searchTerm));
+  const list = filtered.length > 0 ? filtered : SAMPLE_MATCHES;
+
+  if (!filtered.some((m) => m.id === selectedMatchId)) {
+    selectedMatchId = list[0].id;
+  }
+
+  bar.innerHTML = list
+    .map(
+      (m) => `
       <button
         type="button"
         class="match-pill ${m.id === selectedMatchId ? "active" : ""}"
@@ -155,7 +227,8 @@ function renderMatchSelector() {
         ${escapeHtml(m.teamA.code)} vs ${escapeHtml(m.teamB.code)} • ${escapeHtml(m.status)}
       </button>
     `
-  ).join("");
+    )
+    .join("");
 }
 
 function selectMatch(id) {
@@ -464,32 +537,95 @@ function renderFullScorecard(m) {
     .join("");
 }
 
-function renderSecondarySections() {
+function renderMatchesGrid() {
   const matchesGrid = document.getElementById("matches-grid");
-  const historyGrid = document.getElementById("history-grid");
-  if (matchesGrid) {
-    matchesGrid.innerHTML = SAMPLE_MATCHES.map(
-      (m) => `
-        <div class="match-card" onclick="switchSection('analysis-view'); selectMatch('${escapeHtml(m.id)}');">
-          <div class="muted-text">${escapeHtml(m.series)} • ${escapeHtml(m.status)}</div>
-          <div style="font-weight:700;margin-top:6px;">${escapeHtml(m.teamA.code)} ${escapeHtml(m.teamA.score)} vs ${escapeHtml(m.teamB.code)} ${escapeHtml(m.teamB.score)}</div>
-          <div style="font-size:12px;color:var(--accent);margin-top:6px;">${escapeHtml(m.targetLine)}</div>
-        </div>
-      `
-    ).join("");
-  }
-  if (historyGrid) {
-    historyGrid.innerHTML = matchesGrid ? matchesGrid.innerHTML : "";
+  if (!matchesGrid) return;
+
+  const filtered = SAMPLE_MATCHES.filter((m) => {
+    const statusOk = activeMatchFilter === "ALL" || m.status === activeMatchFilter;
+    return statusOk && matchesSearchQuery(m, searchTerm);
+  });
+
+  if (filtered.length === 0) {
+    matchesGrid.innerHTML = `<div class="muted-text">No matches found for "${escapeHtml(searchTerm)}".</div>`;
+    return;
   }
 
+  matchesGrid.innerHTML = filtered
+    .map(
+      (m) => `
+      <div class="match-card" onclick="switchSection('analysis-view'); selectMatch('${escapeHtml(m.id)}');">
+        <div class="muted-text">${escapeHtml(m.series)} • ${escapeHtml(m.status)}</div>
+        <div style="font-weight:700;margin-top:6px;">${escapeHtml(m.teamA.code)} ${escapeHtml(m.teamA.score)} vs ${escapeHtml(m.teamB.code)} ${escapeHtml(m.teamB.score)}</div>
+        <div style="font-size:12px;color:var(--accent);margin-top:6px;">${escapeHtml(m.targetLine)}</div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function renderHistoryGrid() {
+  const historyGrid = document.getElementById("history-grid");
+  if (!historyGrid) return;
+
+  const filtered = SAMPLE_MATCHES.filter((m) => {
+    const fmtOk = activeHistoryFilter === "ALL" || (m.format || "T20") === activeHistoryFilter;
+    return fmtOk && matchesSearchQuery(m, searchTerm);
+  });
+
+  if (filtered.length === 0) {
+    historyGrid.innerHTML = `<div class="muted-text">No archived matches found for "${escapeHtml(searchTerm)}".</div>`;
+    return;
+  }
+
+  historyGrid.innerHTML = filtered
+    .map(
+      (m) => `
+      <div class="match-card" onclick="switchSection('analysis-view'); selectMatch('${escapeHtml(m.id)}');">
+        <div class="muted-text">${escapeHtml(m.series)} • ${escapeHtml(m.date)}</div>
+        <div style="font-weight:700;margin-top:6px;">${escapeHtml(m.teamA.code)} ${escapeHtml(m.teamA.score)} vs ${escapeHtml(m.teamB.code)} ${escapeHtml(m.teamB.score)}</div>
+        <div style="font-size:12px;color:var(--accent);margin-top:6px;">${escapeHtml(m.targetLine)}</div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function renderPlayerStatsSection() {
   const quickBox = document.getElementById("quick-players");
-  const names = ["Virat Kohli", "Rohit Sharma", "Jasprit Bumrah", "Rashid Khan"];
+  const filteredPlayers = SAMPLE_PLAYERS.filter((p) => {
+    if (!searchTerm) return true;
+    return `${p.name} ${p.country} ${p.role}`.toLowerCase().includes(searchTerm);
+  });
+
+  const pillsSource = filteredPlayers.length > 0 ? filteredPlayers : SAMPLE_PLAYERS;
+  if (!pillsSource.some((p) => p.name === selectedPlayerName)) {
+    selectedPlayerName = pillsSource[0].name;
+  }
+
   if (quickBox) {
-    quickBox.innerHTML = names
-      .map((n) => `<button type="button" class="quick-pill" onclick="renderSamplePlayer('${escapeHtml(n)}')">${escapeHtml(n)}</button>`)
+    quickBox.innerHTML = pillsSource
+      .map(
+        (p) => `
+        <button
+          type="button"
+          class="quick-pill ${p.name === selectedPlayerName ? "active" : ""}"
+          onclick="renderSamplePlayer('${escapeHtml(p.name)}')"
+        >
+          ${escapeHtml(p.name)}
+        </button>
+      `
+      )
       .join("");
   }
-  renderSamplePlayer("Virat Kohli");
+
+  renderSamplePlayer(selectedPlayerName);
+}
+
+function renderSecondarySections() {
+  renderMatchesGrid();
+  renderHistoryGrid();
+  renderPlayerStatsSection();
 
   const standingsBody = document.getElementById("standings-body");
   if (standingsBody) {
@@ -502,34 +638,49 @@ function renderSecondarySections() {
 }
 
 function renderSamplePlayer(name) {
+  selectedPlayerName = name;
+  const player = SAMPLE_PLAYERS.find((p) => p.name === name) || SAMPLE_PLAYERS[0];
   const box = document.getElementById("player-profile-box");
   if (!box) return;
-  const initials = name
+
+  const initials = player.name
     .split(" ")
     .map((p) => p[0])
     .join("")
     .slice(0, 2)
     .toUpperCase();
 
+  document.querySelectorAll("#quick-players .quick-pill").forEach((pill) => {
+    pill.classList.toggle("active", pill.textContent.trim() === player.name);
+  });
+
   box.innerHTML = `
     <div class="player-header">
       <div class="avatar-circle">${escapeHtml(initials)}</div>
       <div>
-        <h3 style="margin:0;">${escapeHtml(name)}</h3>
-        <div class="muted-text">International &amp; Franchise Profile (${MAINTENANCE_MODE ? "Maintenance Sample" : "Live"})</div>
+        <h3 style="margin:0;">${escapeHtml(player.name)}</h3>
+        <div class="muted-text">${escapeHtml(player.country)} • ${escapeHtml(player.role)} (${MAINTENANCE_MODE ? "Maintenance Sample" : "Live"})</div>
       </div>
     </div>
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr><th>Format</th><th>Mat</th><th>Runs</th><th>HS</th><th>Avg</th><th>SR</th></tr></thead>
+        <thead><tr><th>Format</th><th>Mat</th><th>Runs / Wkts</th><th>Best / HS</th><th>Avg</th><th>SR / Econ</th></tr></thead>
         <tbody>
-          <tr><td><strong>ODI</strong></td><td>295</td><td><strong>13,906</strong></td><td>183</td><td>58.18</td><td>93.54</td></tr>
-          <tr><td><strong>T20I</strong></td><td>125</td><td><strong>4,188</strong></td><td>122*</td><td>48.69</td><td>137.04</td></tr>
-          <tr><td><strong>IPL</strong></td><td>252</td><td><strong>8,004</strong></td><td>113*</td><td>38.66</td><td>131.97</td></tr>
+          <tr><td><strong>ODI</strong></td><td>${player.odi.mat}</td><td><strong>${player.odi.runs}</strong></td><td>${player.odi.hs}</td><td>${player.odi.avg}</td><td>${player.odi.sr}</td></tr>
+          <tr><td><strong>T20I</strong></td><td>${player.t20i.mat}</td><td><strong>${player.t20i.runs}</strong></td><td>${player.t20i.hs}</td><td>${player.t20i.avg}</td><td>${player.t20i.sr}</td></tr>
+          <tr><td><strong>IPL</strong></td><td>${player.ipl.mat}</td><td><strong>${player.ipl.runs}</strong></td><td>${player.ipl.hs}</td><td>${player.ipl.avg}</td><td>${player.ipl.sr}</td></tr>
         </tbody>
       </table>
     </div>
   `;
+}
+
+function applyLiveSearch(rawValue) {
+  searchTerm = String(rawValue || "").trim().toLowerCase();
+  renderMatchSelector();
+  renderMatchesGrid();
+  renderHistoryGrid();
+  renderPlayerStatsSection();
 }
 
 function switchSection(sectionId) {
@@ -551,6 +702,50 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".side-link").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchSection(btn.getAttribute("data-section"));
+    });
+  });
+
+  document.getElementById("global-search")?.addEventListener("input", (e) => {
+    const val = e.target.value;
+    const playerInput = document.getElementById("player-search-input");
+    if (playerInput && playerInput.value !== val) {
+      playerInput.value = val;
+    }
+    applyLiveSearch(val);
+  });
+
+  document.getElementById("player-search-input")?.addEventListener("input", (e) => {
+    const val = e.target.value;
+    const globalInput = document.getElementById("global-search");
+    if (globalInput && globalInput.value !== val) {
+      globalInput.value = val;
+    }
+    applyLiveSearch(val);
+  });
+
+  document.getElementById("player-search-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const val = document.getElementById("player-search-input")?.value || "";
+    applyLiveSearch(val);
+    const match = SAMPLE_PLAYERS.find((p) => p.name.toLowerCase().includes(val.trim().toLowerCase()));
+    if (match) renderSamplePlayer(match.name);
+  });
+
+  document.querySelectorAll("[data-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-filter]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeMatchFilter = btn.getAttribute("data-filter") || "ALL";
+      renderMatchesGrid();
+    });
+  });
+
+  document.querySelectorAll("[data-hfilter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-hfilter]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeHistoryFilter = btn.getAttribute("data-hfilter") || "ALL";
+      renderHistoryGrid();
     });
   });
 

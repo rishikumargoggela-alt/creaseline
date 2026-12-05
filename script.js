@@ -1,5 +1,5 @@
-// Keep MAINTENANCE_MODE = true while developing (0 API hits).
-// Set MAINTENANCE_MODE = false when your daily API quota is available and you want live data.
+// Set MAINTENANCE_MODE = true to block live API calls while developing (0 API hits).
+// Set MAINTENANCE_MODE = false when your daily API quota is ready and you want live data.
 let MAINTENANCE_MODE = true;
 
 const CRICKET_API_KEY = "5ebd5062-faaa-4357-a040-a991550ff58b";
@@ -158,6 +158,8 @@ let historyMatchesFeed = [];
 let historyOffset = 0;
 let selectedMatchId = SAMPLE_MATCHES[0].id;
 let selectedPlayerName = SAMPLE_PLAYERS[0].name;
+let livePlayerSearchList = [];
+let activeLivePlayerId = "";
 let chartMode = "worm";
 let fullScorecardExpanded = true;
 let activeMatchFilter = "ALL";
@@ -243,10 +245,7 @@ function buildFallbackWorm(runsText, oversText, isTeamA) {
   const axis = Array.from({ length: 20 }, (_, i) => i + 1);
 
   if (totalRuns <= 0 || maxOv <= 0) {
-    return {
-      oversAxis: axis,
-      worm: Array(20).fill(null)
-    };
+    return { oversAxis: axis, worm: Array(20).fill(null) };
   }
 
   const worm = axis.map((ov) => {
@@ -927,6 +926,220 @@ async function loadSeriesPoints(seriesId, seriesName) {
     .join("");
 }
 
+function extractLivePlayerPhoto(playerObj) {
+  const candidate =
+    playerObj?.playerImg ||
+    playerObj?.image ||
+    playerObj?.img ||
+    playerObj?.photo ||
+    playerObj?.avatar ||
+    "";
+  const trimmed = String(candidate || "").trim();
+  if (!trimmed || trimmed.toLowerCase().includes("no-image") || trimmed.toLowerCase().includes("placeholder")) {
+    return "";
+  }
+  return trimmed;
+}
+
+function renderPlayerAvatar(name, photoUrl) {
+  const initials = String(name || "PL")
+    .trim()
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  if (!photoUrl) {
+    return `<div class="avatar-circle">${escapeHtml(initials)}</div>`;
+  }
+
+  return `
+    <div class="avatar-circle">
+      <img
+        src="${escapeHtml(photoUrl)}"
+        alt="${escapeHtml(name)}"
+        loading="lazy"
+        onerror="this.remove(); this.parentElement.textContent='${escapeHtml(initials)}';"
+      />
+    </div>
+  `;
+}
+
+async function fetchAndRenderPlayers(query, autoLoadFirst = true) {
+  const cleanQuery = String(query || "").trim();
+  const listEl = document.getElementById("player-results-list");
+  const box = document.getElementById("player-profile-box");
+
+  if (MAINTENANCE_MODE || !cleanQuery) {
+    if (listEl) listEl.innerHTML = "";
+    renderPlayerStatsSection();
+    return;
+  }
+
+  if (listEl) {
+    listEl.innerHTML = `<span class="muted-text">Searching CricketData players for "${escapeHtml(cleanQuery)}"...</span>`;
+  }
+
+  const payload = await fetchCricApi("players", { search: cleanQuery, offset: "0" }, 3600000);
+  if (payload.status !== "success" || !Array.isArray(payload.data) || payload.data.length === 0) {
+    livePlayerSearchList = [];
+    if (listEl) listEl.innerHTML = "";
+    if (box) {
+      box.innerHTML = `<div class="muted-text">No live players found for "${escapeHtml(cleanQuery)}".</div>`;
+    }
+    return;
+  }
+
+  livePlayerSearchList = payload.data.slice(0, 8);
+  activeLivePlayerId = livePlayerSearchList[0].id;
+
+  if (listEl) {
+    listEl.innerHTML = livePlayerSearchList
+      .map(
+        (p, idx) => `
+        <button
+          type="button"
+          class="player-chip ${idx === 0 ? "active" : ""}"
+          onclick="loadLivePlayerInfo('${escapeHtml(p.id)}', this)"
+        >
+          ${escapeHtml(p.name)} (${escapeHtml(p.country || "Intl")})
+        </button>
+      `
+      )
+      .join("");
+  }
+
+  if (autoLoadFirst && activeLivePlayerId) {
+    await loadLivePlayerInfo(activeLivePlayerId);
+  }
+}
+
+async function loadLivePlayerInfo(playerId, chipBtn = null) {
+  if (!playerId) return;
+  activeLivePlayerId = playerId;
+
+  if (chipBtn) {
+    document.querySelectorAll("#player-results-list .player-chip").forEach((c) => c.classList.remove("active"));
+    chipBtn.classList.add("active");
+  }
+
+  const box = document.getElementById("player-profile-box");
+  if (!box) return;
+
+  if (MAINTENANCE_MODE) {
+    renderSamplePlayer(selectedPlayerName);
+    return;
+  }
+
+  box.innerHTML = `<div class="muted-text">Loading player profile &amp; career stats...</div>`;
+
+  const payload = await fetchCricApi("players_info", { id: playerId }, 3600000);
+  if (payload.status !== "success" || !payload.data) {
+    box.innerHTML = `<div class="muted-text">Unable to load live career stats for this player.</div>`;
+    return;
+  }
+
+  const p = payload.data;
+  const photoUrl = extractLivePlayerPhoto(p);
+  const stats = Array.isArray(p.stats) ? p.stats : [];
+  const formats = ["test", "odi", "t20i", "ipl"];
+
+  const getStat = (fn, matchtype, statName) => {
+    const found = stats.find(
+      (s) =>
+        String(s.fn || "").toLowerCase() === fn &&
+        String(s.matchtype || "").toLowerCase() === matchtype &&
+        String(s.stat || "").toLowerCase() === statName.toLowerCase()
+    );
+    return found ? found.value : "—";
+  };
+
+  const battingRows = formats
+    .map(
+      (fmt) => `
+      <tr>
+        <td><strong>${fmt.toUpperCase()}</strong></td>
+        <td>${escapeHtml(getStat("batting", fmt, "m"))}</td>
+        <td>${escapeHtml(getStat("batting", fmt, "inn"))}</td>
+        <td><strong>${escapeHtml(getStat("batting", fmt, "runs"))}</strong></td>
+        <td>${escapeHtml(getStat("batting", fmt, "hs"))}</td>
+        <td>${escapeHtml(getStat("batting", fmt, "avg"))}</td>
+        <td>${escapeHtml(getStat("batting", fmt, "sr"))}</td>
+        <td>${escapeHtml(getStat("batting", fmt, "100"))}</td>
+        <td>${escapeHtml(getStat("batting", fmt, "50"))}</td>
+      </tr>
+    `
+    )
+    .join("");
+
+  const bowlingRows = formats
+    .map(
+      (fmt) => `
+      <tr>
+        <td><strong>${fmt.toUpperCase()}</strong></td>
+        <td>${escapeHtml(getStat("bowling", fmt, "m"))}</td>
+        <td>${escapeHtml(getStat("bowling", fmt, "inn"))}</td>
+        <td>${escapeHtml(getStat("bowling", fmt, "b"))}</td>
+        <td>${escapeHtml(getStat("bowling", fmt, "runs"))}</td>
+        <td><strong>${escapeHtml(getStat("bowling", fmt, "wkts"))}</strong></td>
+        <td>${escapeHtml(getStat("bowling", fmt, "bbi"))}</td>
+        <td>${escapeHtml(getStat("bowling", fmt, "avg"))}</td>
+        <td>${escapeHtml(getStat("bowling", fmt, "econ"))}</td>
+      </tr>
+    `
+    )
+    .join("");
+
+  box.innerHTML = `
+    <div class="player-header">
+      ${renderPlayerAvatar(p.name || "Player", photoUrl)}
+      <div>
+        <h3 style="margin:0;">${escapeHtml(p.name || "Player")}</h3>
+        <div class="muted-text">
+          ${escapeHtml(p.country || "International")} • ${escapeHtml(p.role || "Cricketer")} • Live API
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap" style="margin-bottom:12px;">
+      <table class="data-table">
+        <thead>
+          <tr><th>Batting Style</th><th>Bowling Style</th><th>Born</th><th>Birthplace</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>${escapeHtml(p.battingStyle || "—")}</td>
+            <td>${escapeHtml(p.bowlingStyle || "—")}</td>
+            <td>${escapeHtml(p.dateOfBirth ? String(p.dateOfBirth).split("T")[0] : "—")}</td>
+            <td>${escapeHtml(p.placeOfBirth || "—")}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h4 style="margin:8px 0 6px;font-size:13px;color:var(--accent);">Career Batting</h4>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Fmt</th><th>Mat</th><th>Inn</th><th>Runs</th><th>HS</th><th>Avg</th><th>SR</th><th>100s</th><th>50s</th></tr>
+        </thead>
+        <tbody>${battingRows}</tbody>
+      </table>
+    </div>
+
+    <h4 style="margin:10px 0 6px;font-size:13px;color:var(--accent);">Career Bowling</h4>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Fmt</th><th>Mat</th><th>Inn</th><th>Balls</th><th>Runs</th><th>Wkts</th><th>BBI</th><th>Avg</th><th>Econ</th></tr>
+        </thead>
+        <tbody>${bowlingRows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
 function renderPlayerStatsSection() {
   const quickBox = document.getElementById("quick-players");
   const filteredPlayers = SAMPLE_PLAYERS.filter((p) => {
@@ -946,7 +1159,7 @@ function renderPlayerStatsSection() {
         <button
           type="button"
           class="quick-pill ${p.name === selectedPlayerName ? "active" : ""}"
-          onclick="renderSamplePlayer('${escapeHtml(p.name)}')"
+          onclick="handleQuickPlayerClick('${escapeHtml(p.name)}')"
         >
           ${escapeHtml(p.name)}
         </button>
@@ -955,22 +1168,22 @@ function renderPlayerStatsSection() {
       .join("");
   }
 
-  renderSamplePlayer(selectedPlayerName);
+  if (MAINTENANCE_MODE || !searchTerm) {
+    renderSamplePlayer(selectedPlayerName);
+  }
 }
 
-function renderSecondarySections() {
-  renderMatchesGrid();
-  renderHistoryGrid();
-  renderPlayerStatsSection();
+async function handleQuickPlayerClick(name) {
+  selectedPlayerName = name;
+  const input = document.getElementById("player-search-input");
+  if (input) input.value = name;
 
-  const standingsBody = document.getElementById("standings-body");
-  if (standingsBody && (MAINTENANCE_MODE || standingsBody.children.length === 0)) {
-    standingsBody.innerHTML = `
-      <tr><td>1</td><td><strong>India</strong></td><td>5</td><td>4</td><td>1</td><td>+1.240</td><td><strong>8</strong></td></tr>
-      <tr><td>2</td><td><strong>Australia</strong></td><td>5</td><td>3</td><td>2</td><td>+0.810</td><td><strong>6</strong></td></tr>
-      <tr><td>3</td><td><strong>England</strong></td><td>5</td><td>2</td><td>3</td><td>-0.320</td><td><strong>4</strong></td></tr>
-    `;
+  if (MAINTENANCE_MODE) {
+    renderSamplePlayer(name);
+    return;
   }
+
+  await fetchAndRenderPlayers(name, true);
 }
 
 function renderSamplePlayer(name) {
@@ -979,20 +1192,13 @@ function renderSamplePlayer(name) {
   const box = document.getElementById("player-profile-box");
   if (!box) return;
 
-  const initials = player.name
-    .split(" ")
-    .map((p) => p[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-
   document.querySelectorAll("#quick-players .quick-pill").forEach((pill) => {
     pill.classList.toggle("active", pill.textContent.trim() === player.name);
   });
 
   box.innerHTML = `
     <div class="player-header">
-      <div class="avatar-circle">${escapeHtml(initials)}</div>
+      ${renderPlayerAvatar(player.name, "")}
       <div>
         <h3 style="margin:0;">${escapeHtml(player.name)}</h3>
         <div class="muted-text">${escapeHtml(player.country)} • ${escapeHtml(player.role)} (${MAINTENANCE_MODE ? "Maintenance Sample" : "Live"})</div>
@@ -1009,6 +1215,21 @@ function renderSamplePlayer(name) {
       </table>
     </div>
   `;
+}
+
+function renderSecondarySections() {
+  renderMatchesGrid();
+  renderHistoryGrid();
+  renderPlayerStatsSection();
+
+  const standingsBody = document.getElementById("standings-body");
+  if (standingsBody && (MAINTENANCE_MODE || standingsBody.children.length === 0)) {
+    standingsBody.innerHTML = `
+      <tr><td>1</td><td><strong>India</strong></td><td>5</td><td>4</td><td>1</td><td>+1.240</td><td><strong>8</strong></td></tr>
+      <tr><td>2</td><td><strong>Australia</strong></td><td>5</td><td>3</td><td>2</td><td>+0.810</td><td><strong>6</strong></td></tr>
+      <tr><td>3</td><td><strong>England</strong></td><td>5</td><td>2</td><td>3</td><td>-0.320</td><td><strong>4</strong></td></tr>
+    `;
+  }
 }
 
 function applyLiveSearch(rawValue) {
@@ -1061,10 +1282,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("player-search-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
-    const val = document.getElementById("player-search-input")?.value || "";
+    const val = (document.getElementById("player-search-input")?.value || "").trim();
+    if (!val) return;
     applyLiveSearch(val);
-    const match = SAMPLE_PLAYERS.find((p) => p.name.toLowerCase().includes(val.trim().toLowerCase()));
-    if (match) renderSamplePlayer(match.name);
+    if (!MAINTENANCE_MODE) {
+      fetchAndRenderPlayers(val, true);
+    } else {
+      const match = SAMPLE_PLAYERS.find((p) => p.name.toLowerCase().includes(val.toLowerCase()));
+      renderSamplePlayer(match ? match.name : val);
+    }
   });
 
   document.querySelectorAll("[data-filter]").forEach((btn) => {

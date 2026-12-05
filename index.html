@@ -3,15 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CreaseLine — Live Cricket Scores & Standings</title>
+  <title>CreaseLine. — Live Scores, Scorecards, History &amp; Player Stats</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header>
+  <header class="site-header">
     <div class="wrap nav">
-      <a href="#" class="brand">Crease<span>Line.</span></a>
-      <nav class="links">
-        <a href="#matches" class="active">Matches</a>
+      <a href="#live-center" class="brand">Crease<span>Line.</span></a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="#live-center" class="active">Live Center</a>
+        <a href="#history-center">Match History</a>
+        <a href="#player-center">Player Stats</a>
         <a href="#standings">Points Table</a>
       </nav>
     </div>
@@ -19,34 +21,121 @@
 
   <main class="wrap">
     <section class="hero">
-      <span class="eyebrow">Real-Time Cricket Center</span>
-      <h1>Every ball. Every moment.</h1>
-      <p>Follow live international and domestic cricket scores, match summaries, and tournament standings.</p>
+      <span class="eyebrow">Real-Time Cricket Analytics</span>
+      <h1>Every ball. Every scorecard. Every stat.</h1>
+      <p>
+        Track live international, premier league, and T10 matches, explore past results,
+        open full batting and bowling scorecards, and look up player career records.
+      </p>
+      <div class="hero-actions">
+        <a href="#live-center" class="btn btn-primary">Live Center</a>
+        <a href="#history-center" class="btn btn-secondary">Match History</a>
+        <a href="#player-center" class="btn btn-secondary">Player Career Stats</a>
+      </div>
     </section>
 
-    <section id="matches" style="margin: 2rem 0;">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:1rem;">
+    <!-- 1. LIVE & RECENT MATCHES -->
+    <section id="live-center" class="section">
+      <div class="section-header">
         <div>
-          <h2 style="margin:0 0 6px 0;">Live & Recent Matches</h2>
-          <span id="feed-status" style="font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#fff7e6;color:#9a6700;">● Loading Feed...</span>
+          <h2>Live &amp; Recent Matches</h2>
+          <span id="feed-status" class="status-pill status-sim">● Connecting to Live API...</span>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button data-filter="ALL" class="active">All</button>
-          <button data-filter="LIVE">Live</button>
-          <button data-filter="RESULT">Results</button>
-          <button data-filter="UPCOMING">Upcoming</button>
-          <input id="search-input" type="search" placeholder="Search team or series..." style="padding:6px 12px;border-radius:8px;border:1px solid #d0d7de;" />
+        <div class="controls">
+          <div class="filter-group" role="group" aria-label="Filter matches by status">
+            <button type="button" data-filter="ALL" class="filter-btn active">All</button>
+            <button type="button" data-filter="LIVE" class="filter-btn">Live</button>
+            <button type="button" data-filter="RESULT" class="filter-btn">Results</button>
+            <button type="button" data-filter="UPCOMING" class="filter-btn">Upcoming</button>
+          </div>
+          <input
+            id="search-input"
+            type="search"
+            class="search-input"
+            placeholder="Search team, series, or venue..."
+            aria-label="Search live matches"
+          />
+          <button type="button" id="refresh-live-btn" class="btn btn-secondary btn-sm">Refresh</button>
         </div>
       </div>
-      <div id="matches-grid" class="matches-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;"></div>
+
+      <div id="matches-grid" class="matches-grid"></div>
     </section>
 
-    <section id="standings" style="margin: 3rem 0;">
-      <h2>Series Points Table</h2>
-      <div style="overflow-x:auto;">
-        <table id="points-table" style="width:100%;border-collapse:collapse;text-align:left;">
+    <!-- 2. OLD MATCHES HISTORY ARCHIVE -->
+    <section id="history-center" class="section">
+      <div class="section-header">
+        <div>
+          <h2>Old Matches History Archive</h2>
+          <p class="section-subtitle">
+            Browse completed international, league, and T10 fixtures. Click any match for full scorecard &amp; analysis.
+          </p>
+        </div>
+        <div class="controls">
+          <input
+            id="history-search-input"
+            type="search"
+            class="search-input"
+            placeholder="Filter archive by team or tournament..."
+            aria-label="Filter match history"
+          />
+          <button type="button" id="load-history-btn" class="btn btn-primary btn-sm">Load Match History</button>
+          <button type="button" id="more-history-btn" class="btn btn-secondary btn-sm" style="display:none;">
+            Load Older Matches (+25)
+          </button>
+        </div>
+      </div>
+
+      <div id="history-grid" class="matches-grid">
+        <div class="empty-state">
+          Click <strong>Load Match History</strong> to fetch archived international &amp; major league scorecards (cached locally to save API hits).
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. PLAYER CAREER STATS -->
+    <section id="player-center" class="section">
+      <div class="section-header">
+        <div>
+          <h2>Player Career Stats</h2>
+          <p class="section-subtitle">
+            Search any international or league cricketer to view batting and bowling career numbers across formats.
+          </p>
+        </div>
+        <form id="player-search-form" class="controls">
+          <input
+            id="player-search-input"
+            type="search"
+            class="search-input"
+            placeholder="e.g., Virat Kohli, Jasprit Bumrah, Rashid Khan..."
+            aria-label="Search player name"
+            required
+          />
+          <button type="submit" class="btn btn-primary btn-sm">Search Player</button>
+        </form>
+      </div>
+
+      <div id="player-results-list" class="player-chips"></div>
+      <div id="player-profile-box" class="player-profile-wrap">
+        <div class="empty-state">
+          Search a player above to inspect biographical details and Test, ODI, T20I &amp; IPL career statistics.
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. SERIES POINTS TABLE -->
+    <section id="standings" class="section">
+      <div class="section-header">
+        <div>
+          <h2>Series Points Table</h2>
+          <p class="section-subtitle">Official standings for the active tournament series.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table id="points-table" class="standings-table">
           <thead>
-            <tr style="border-bottom:2px solid #e5ebe8;">
+            <tr>
               <th>#</th>
               <th>Team</th>
               <th>P</th>
@@ -62,9 +151,31 @@
     </section>
   </main>
 
-  <div id="match-modal" onclick="if(event.target===this)closeMatchModal()" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);align-items:center;justify-content:center;padding:16px;z-index:50;">
-    <div style="background:#fff;padding:24px;border-radius:14px;max-width:480px;width:100%;position:relative;">
-      <button onclick="closeMatchModal()" style="position:absolute;top:12px;right:12px;border:none;background:none;font-size:18px;cursor:pointer;">✕</button>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span>CreaseLine. • Live Scores, Match Scorecards &amp; Career Analytics</span>
+      <span id="cache-note">Smart local caching enabled to conserve daily API hits</span>
+    </div>
+  </footer>
+
+  <!-- FULL MATCH ANALYSIS & SCORECARD MODAL -->
+  <div
+    id="match-modal"
+    class="modal-backdrop"
+    onclick="if (event.target === this) closeMatchModal();"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-title"
+  >
+    <div class="modal-card modal-wide">
+      <button
+        type="button"
+        class="modal-close"
+        onclick="closeMatchModal()"
+        aria-label="Close match details"
+      >
+        &times;
+      </button>
       <div id="modal-body"></div>
     </div>
   </div>

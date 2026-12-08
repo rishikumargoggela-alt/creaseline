@@ -3,132 +3,184 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CreaseLine — Live Cricket Scores & Standings</title>
-  <link rel="stylesheet" href="style.css" />
+  <title>CreaseLine. — Live Cricket Broadcast &amp; Analytics</title>
+  <meta name="theme-color" content="#0b1118" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <header class="site-header">
-    <div class="wrap nav">
-      <a href="#" class="brand">Crease<span>Line.</span></a>
-      <nav class="nav-links">
-        <a href="#matches" class="active">Matches</a>
-        <a href="#history">Archive</a>
-        <a href="#players">Players</a>
-        <a href="#standings">Points Table</a>
-      </nav>
-    </div>
-  </header>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div>
+        <div class="brand-box">
+          <span class="brand-name">CreaseLine.</span>
+          <span class="brand-tag">BROADCAST</span>
+        </div>
 
-  <main class="wrap">
-    <section class="hero">
-      <span class="eyebrow">Real-Time Cricket Center</span>
-      <h1>Every ball. Every moment.</h1>
-      <p>Follow live international and domestic cricket scores, match summaries, historical scorecards, and verified tournament standings.</p>
-    </section>
+        <nav class="nav-group">
+          <button type="button" class="side-link active" data-section="analysis-view">Match Analysis</button>
+          <button type="button" class="side-link" data-section="matches-view">Live Matches</button>
+          <button type="button" class="side-link" data-section="history-view">Match History</button>
+          <button type="button" class="side-link" data-section="ipl-view">IPL Hub</button>
+          <button type="button" class="side-link" data-section="players-view">Player Stats</button>
+          <button type="button" class="side-link" data-section="standings-view">Points Table</button>
+        </nav>
+      </div>
 
-    <section id="matches" class="section">
-      <div class="section-header">
-        <div>
-          <h2>Live & Recent Matches</h2>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span id="feed-status" class="status-pill status-sim">● Connecting to Backend...</span>
-            <span id="last-updated" class="section-subtitle"></span>
-            <button type="button" id="toggle-preview-btn" class="filter-btn" style="padding:3px 10px;font-size:12px;">Switch to Preview Data</button>
+      <div class="sidebar-footer">
+        <div id="feed-status" class="status-pill status-live">● Live API Enabled</div>
+        <button id="toggle-maint-btn" type="button" class="maint-btn">Enable Maintenance Mode</button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <input
+          id="global-search"
+          class="search-input"
+          type="search"
+          placeholder="Search matches, teams, venues, players... (/)"
+          aria-label="Global search"
+        />
+
+        <div class="topbar-meta">
+          <span id="match-date-label">05 Dec, 2026</span>
+          <span>•</span>
+          <span id="clock-display">--:--</span>
+        </div>
+      </header>
+
+      <main class="content-wrap">
+        <!-- MATCH ANALYSIS VIEW -->
+        <section id="analysis-view" class="view-section active">
+          <div id="match-selector-bar" class="match-selector-bar"></div>
+
+          <div id="match-banner" class="match-banner">
+            <div>
+              <span class="live-tag">LIVE</span>
+              <h1>Loading fixture...</h1>
+              <div class="muted-text">Preparing broadcast feed</div>
+            </div>
+            <div class="muted-text"></div>
           </div>
-        </div>
-        <div class="controls">
-          <div class="filter-group">
-            <button data-filter="ALL" class="filter-btn active">All</button>
-            <button data-filter="LIVE" class="filter-btn">Live</button>
-            <button data-filter="RESULT" class="filter-btn">Results</button>
-            <button data-filter="UPCOMING" class="filter-btn">Upcoming</button>
+
+          <div class="broadcast-grid">
+            <div>
+              <div id="score-summary-card" class="panel-card"></div>
+              <div id="live-mini-tables" class="panel-card"></div>
+              <div class="panel-card">
+                <div class="compare-header-row" style="margin-bottom:8px;">
+                  <strong style="font-size:13px;color:var(--accent);">Ball-by-Ball &amp; Commentary</strong>
+                </div>
+                <div id="commentary-feed"></div>
+              </div>
+            </div>
+
+            <div>
+              <div class="panel-card">
+                <div class="compare-header-row" style="margin-bottom:8px;">
+                  <strong style="font-size:13px;color:var(--accent);">Game Progress</strong>
+                  <select id="chart-mode-select" class="compare-select" style="width:auto;" aria-label="Chart mode">
+                    <option value="worm">Run Worm</option>
+                    <option value="runrate">Run Rate</option>
+                  </select>
+                </div>
+                <div id="game-progress-chart" class="chart-wrap"></div>
+              </div>
+
+              <div class="panel-card">
+                <div class="compare-header-row" style="margin-bottom:8px;">
+                  <strong style="font-size:13px;color:var(--accent);">Match Highlights</strong>
+                </div>
+                <div id="highlights-strip" class="highlights-strip"></div>
+              </div>
+            </div>
           </div>
-          <input id="search-input" class="search-input" type="search" placeholder="Search team, series, or venue..." />
-        </div>
-      </div>
 
-      <div id="stale-banner" class="stale-banner" style="display:none;"></div>
-      <div id="matches-grid" class="matches-grid"></div>
-    </section>
-
-    <section id="history" class="section">
-      <div class="section-header">
-        <div>
-          <h2>Historical Match Archive</h2>
-          <p class="section-subtitle">Browse completed matches by format from the persistent archive.</p>
-        </div>
-        <div class="controls">
-          <div class="filter-group">
-            <button type="button" data-hfilter="ALL" class="filter-btn hfilter-btn active">All</button>
-            <button type="button" data-hfilter="TEST" class="filter-btn hfilter-btn">Test</button>
-            <button type="button" data-hfilter="ODI" class="filter-btn hfilter-btn">ODI</button>
-            <button type="button" data-hfilter="T20" class="filter-btn hfilter-btn">T20</button>
+          <div class="panel-card">
+            <div class="compare-header-row" style="margin-bottom:10px;">
+              <strong style="font-size:14px;color:var(--accent);">Full Scorecard</strong>
+              <button id="toggle-full-sc-btn" type="button" class="action-btn">Expand / Collapse</button>
+            </div>
+            <div id="full-scorecard-box"></div>
           </div>
-          <button type="button" id="load-history-btn" class="btn btn-secondary">Load Archive</button>
-          <button type="button" id="more-history-btn" class="btn btn-secondary" style="display:none;">Older (+25)</button>
-        </div>
-      </div>
-      <div id="history-grid" class="matches-grid"></div>
-    </section>
+        </section>
 
-    <section id="players" class="section">
-      <div class="section-header">
-        <div>
-          <h2>Player Career Stats</h2>
-          <p class="section-subtitle">Search ingested players or inspect featured career profiles.</p>
-        </div>
-        <form id="player-search-form" class="controls">
-          <input id="player-search-input" class="search-input" type="search" placeholder="Search player (e.g., Virat Kohli)..." required />
-          <button type="submit" class="btn btn-primary">Search</button>
-        </form>
-      </div>
-      <div id="quick-players" class="filter-group" style="margin-bottom:12px;"></div>
-      <div id="player-results-list" class="filter-group" style="margin-bottom:12px;"></div>
-      <div id="player-profile-box" class="about-card"></div>
-    </section>
+        <!-- LIVE MATCHES VIEW -->
+        <section id="matches-view" class="view-section">
+          <div class="filter-row">
+            <button type="button" class="filter-btn active" data-filter="ALL">All</button>
+            <button type="button" class="filter-btn" data-filter="LIVE">Live</button>
+            <button type="button" class="filter-btn" data-filter="UPCOMING">Upcoming</button>
+            <button type="button" class="filter-btn" data-filter="RESULT">Result</button>
+          </div>
+          <div id="matches-grid" class="cards-grid"></div>
+        </section>
 
-    <section id="standings" class="section">
-      <div class="section-header">
-        <div>
-          <h2>Series Points Table</h2>
-          <p class="section-subtitle">Verified tournament standings from configured providers.</p>
-        </div>
-        <select id="series-select" class="search-input" style="min-width:220px;display:none;"></select>
-      </div>
-      <div class="table-wrap">
-        <table id="points-table" class="standings-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Team</th>
-              <th>P</th>
-              <th>W</th>
-              <th>L</th>
-              <th>NRR</th>
-              <th>Pts</th>
-            </tr>
-          </thead>
-          <tbody id="standings-body"></tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+        <!-- MATCH HISTORY VIEW -->
+        <section id="history-view" class="view-section">
+          <div class="filter-row">
+            <button type="button" class="filter-btn active" data-hfilter="ALL">All Formats</button>
+            <button type="button" class="filter-btn" data-hfilter="T20">T20</button>
+            <button type="button" class="filter-btn" data-hfilter="ODI">ODI</button>
+            <button type="button" class="filter-btn" data-hfilter="TEST">TEST</button>
+            <button id="load-history-btn" type="button" class="action-btn">Load Archive</button>
+            <button id="more-history-btn" type="button" class="action-btn" style="display:none;">Load More</button>
+          </div>
+          <div id="history-grid" class="cards-grid"></div>
+        </section>
 
-  <footer class="site-footer">
-    <div class="wrap footer-inner">
-      <span>CreaseLine Cricket Intelligence Platform</span>
-      <span id="data-attribution">Data sources: SportScore API &amp; Cricsheet Open Data</span>
-    </div>
-  </footer>
+        <!-- DEDICATED IPL HUB VIEW -->
+        <section id="ipl-view" class="view-section">
+          <div id="ipl-view-mount"></div>
+        </section>
 
-  <div id="match-modal" class="modal-backdrop" onclick="if(event.target===this)closeMatchModal()">
-    <div class="modal-card modal-wide">
-      <button class="modal-close" onclick="closeMatchModal()" aria-label="Close modal">✕</button>
-      <div id="modal-body"></div>
+        <!-- PLAYER STATS VIEW -->
+        <section id="players-view" class="view-section">
+          <form id="player-search-form" class="filter-row">
+            <input
+              id="player-search-input"
+              class="search-input"
+              type="search"
+              placeholder="Search player name (e.g. Virat Kohli, Abhishek Sharma)..."
+              aria-label="Search player"
+            />
+            <button type="submit" class="action-btn">Search Player</button>
+          </form>
+
+          <div id="quick-players" class="filter-row"></div>
+          <div id="player-results-list" class="filter-row"></div>
+          <div id="player-profile-box" class="panel-card"></div>
+        </section>
+
+        <!-- POINTS TABLE VIEW -->
+        <section id="standings-view" class="view-section">
+          <div class="panel-card">
+            <div class="compare-header-row" style="margin-bottom:10px;">
+              <strong id="standings-title" style="font-size:14px;color:var(--accent);">Tournament Points Table</strong>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Team</th>
+                    <th>P</th>
+                    <th>W</th>
+                    <th>L</th>
+                    <th>NRR</th>
+                    <th>Pts</th>
+                  </tr>
+                </thead>
+                <tbody id="standings-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
     </div>
   </div>
 
-  <script src="config.js"></script>
-  <script src="script.js"></script>
+  <script src="./config.js"></script>
+  <script src="./script.js"></script>
 </body>
 </html>
